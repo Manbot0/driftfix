@@ -15,7 +15,14 @@ from mcp.server.mcpserver import MCPServer
 
 from . import containment, coverage, spec
 from .aws_client import GuardedSession
-from .scenarios import compromised_credential, foothold, hunter, imds, service_playbook
+from .scenarios import (
+    compromised_credential,
+    foothold,
+    guardduty_signatures,
+    hunter,
+    imds,
+    service_playbook,
+)
 
 mcp = MCPServer("deadreckon")
 
@@ -147,6 +154,62 @@ def investigate_imds_exposure(
     effective_region = region or "us-east-1"
     session = GuardedSession(region=effective_region, profile=profile)
     bundle = imds.run(session, lookback_days, effective_region, regions)
+    return bundle.to_dict()
+
+
+@mcp.tool()
+def detect_guardduty_signatures(
+    lookback_days: int = 14,
+    region: str | None = None,
+    regions: list[str] | None = None,
+    compute_roles: list[str] | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Match GuardDuty-equivalent signatures in CloudTrail management events (read-only).
+
+    Runs a fixed battery of deterministic, exact-field-match detections that
+    reproduce the Amazon GuardDuty finding types whose signal lives entirely in
+    CloudTrail management events (no ML, no baselines, no IOC feed):
+
+      - Stealth:IAMUser/CloudTrailLoggingDisabled (StopLogging/DeleteTrail/
+        coverage-reducing UpdateTrail)
+      - Stealth:IAMUser/PasswordPolicyChange (Update/DeleteAccountPasswordPolicy
+        weakening; stateless -- flags a weak resulting policy)
+      - Policy:IAMUser/RootCredentialUsage (userIdentity.type == Root)
+      - Policy:IAMUser/ShortTermRootCredentialUsage (root via temporary creds)
+      - PenTest:IAMUser/* and PenTest:S3/* (Kali/Parrot/Pentoo user agent;
+        approximate)
+      - Policy:S3/{Account,Bucket}BlockPublicAccessDisabled (Put*PublicAccessBlock
+        disabling)
+      - Policy:S3/Bucket{Public,Anonymous}AccessGranted (PutBucketPolicy/
+        PutBucketAcl public grant; approximate, no Zelkova)
+      - Stealth:S3/ServerAccessLoggingDisabled (PutBucketLogging disabling)
+      - UnauthorizedAccess:IAMUser/{Instance,Resource}CredentialExfiltration.
+        {Inside,Outside}AWS (compute-role credentials used off-resource)
+
+    Each fired finding records the GuardDuty finding type(s) it reproduces, its
+    GuardDuty default severity, the matched events, and inline containment, so
+    passing the result to recommend_containment yields remediation guidance.
+
+    Args:
+        lookback_days: How far back to search CloudTrail (max 90 days).
+        region: Home region for global calls / region enumeration (default us-east-1).
+        regions: Explicit regions to sweep; omitted enumerates enabled regions.
+        compute_roles: Optional IAM role names that are ECS-task / Lambda
+            execution roles. Naming them lets the credential-exfiltration check
+            cover ResourceCredentialExfiltration for those roles; the EC2
+            instance case is always covered.
+        profile: Optional named AWS profile to use for credentials.
+
+    Returns:
+        A structured evidence bundle (findings with severity, timeline, audit
+        trail, errors).
+    """
+    effective_region = region or "us-east-1"
+    session = GuardedSession(region=effective_region, profile=profile)
+    bundle = guardduty_signatures.run(
+        session, lookback_days, effective_region, regions, compute_roles
+    )
     return bundle.to_dict()
 
 

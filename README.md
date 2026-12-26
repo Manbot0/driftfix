@@ -43,12 +43,13 @@ reproducible, cheap on the model, and safe to point at a live account.
 | 🧭 `baseline_account` | Baseline an account from scratch (the "hunter"), multi-region. |
 | 🦶 `detect_foothold` | Find how an attacker is maintaining access (IAM-focused). |
 | 🔧 `investigate_imds_exposure` | IMDS exposure + instance-role credential theft. |
+| 🛰️ `detect_guardduty_signatures` | GuardDuty-equivalent exact-match signatures over management events. |
 | 📚 `list_service_playbooks` | List the services that have a per-service playbook. |
 | ▶️ `run_service_playbook` | Run one service's behavioural playbook against CloudTrail. |
 | 🔦 `assess_logging_coverage` | Enumerate logging posture; label every scenario covered vs blind. |
 | 🛡️ `recommend_containment` | Turn any findings into advisory containment steps + CLI. |
 
-The first four are **hand-built scenarios** (bespoke, multi-step logic). The
+The first five are **hand-built scenarios** (bespoke, multi-step logic). The
 service playbooks are a **spec-driven library** (one data file per service).
 `recommend_containment` works on the output of any of them.
 
@@ -129,6 +130,43 @@ surface abused by recent AI/agentic campaigns. Multi-region, deterministic
 > 📎 Sourcing: IMDS posture rules from the AWS EC2 metadata-options docs; the
 > off-box-credential and anonymous-recon signals from the ARTEX writeup's
 > hunting guidance (the ARTEX article itself contains no IMDS specifics).
+
+### 🛰️ `detect_guardduty_signatures`
+
+Reproduces the Amazon GuardDuty finding types whose signal is an **exact field
+match in CloudTrail management events** — the "bucket A" signatures the family's
+coverage map assigns to this engine. No ML, no baselines, no IOC feed (those
+live in the sibling engines); every rule is a hard condition over fields
+CloudTrail already records. Multi-region, deterministic.
+
+| Step | GuardDuty finding type(s) reproduced |
+|---|---|
+| **cloudtrail_logging_disabled** | `Stealth:IAMUser/CloudTrailLoggingDisabled` — `StopLogging`/`DeleteTrail`/coverage-reducing `UpdateTrail`. |
+| **password_policy_weakened** | `Stealth:IAMUser/PasswordPolicyChange` — `Update`/`DeleteAccountPasswordPolicy` (stateless: flags a weak *resulting* policy). |
+| **root_credential_usage** | `Policy:IAMUser/RootCredentialUsage` — `userIdentity.type == Root`. |
+| **short_term_root_credential_usage** | `Policy:IAMUser/ShortTermRootCredentialUsage` — root via an `ASIA` session key / `sessionContext`. |
+| **pentest_user_agent** (+ `_s3`) | `PenTest:IAMUser/{Kali,Parrot,Pentoo}Linux` and `PenTest:S3/*` — `userAgent` substring (approximate). |
+| **s3_block_public_access_disabled** | `Policy:S3/{Account,Bucket}BlockPublicAccessDisabled` — `Put*PublicAccessBlock` toggling a block off. |
+| **s3_public_access_granted** | `Policy:S3/Bucket{Public,Anonymous}AccessGranted` — public ACL grantee / wildcard policy `Principal` (approximate; no Zelkova). |
+| **s3_server_access_logging_disabled** | `Stealth:S3/ServerAccessLoggingDisabled` — `PutBucketLogging` with an empty status. |
+| **resource_credential_exfiltration** | `UnauthorizedAccess:IAMUser/{Instance,Resource}CredentialExfiltration.{Inside,Outside}AWS` — a compute-role credential used from a non-AWS IP or another account. |
+
+Each fired finding records the GuardDuty type(s) it reproduces and GuardDuty's
+default severity, alongside the deadreckon severity (set for IR impact). Honesty
+notes, kept faithfully: `password_policy_weakened` is stateless (flags a weak
+result, not a diff); `s3_public_access_granted` matches grantees/principals
+directly without Zelkova reasoning or Block-Public-Access context; and
+`resource_credential_exfiltration` is exact for EC2 instance roles (session name
+`i-…`) while ECS-task / Lambda roles are only covered when named in the
+`compute_roles` argument, since management-event CloudTrail carries no reliable
+compute-identity marker for them.
+
+> 📎 Sourcing: the `eventName`/parameter mappings are verified against the
+> current AWS API references for each operation (CloudTrail `UpdateTrail`; IAM
+> `UpdateAccountPasswordPolicy`; S3 `PutPublicAccessBlock`/`PutBucketAcl`/
+> `PutBucketLogging`/`PutBucketPolicy`) and the CloudTrail `userIdentity`
+> reference, plus the GuardDuty finding-type docs for the behaviour each
+> reproduces.
 
 ---
 
