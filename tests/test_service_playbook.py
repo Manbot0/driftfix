@@ -214,6 +214,27 @@ def test_elb_event_source_is_elasticloadbalancing():
     assert _finding(bundle, "exposure_routing")
 
 
+def test_datasync_exfiltration_task_fires():
+    bundle = _run("datasync", [_event("StartTaskExecution", "datasync.amazonaws.com")])
+    hit = _finding(bundle, "exfiltration_task")
+    assert hit and hit[0]["severity"] == "high"
+
+
+def test_emr_cluster_launch_fires():
+    bundle = _run("emr", [_event("RunJobFlow", "elasticmapreduce.amazonaws.com")])
+    assert _finding(bundle, "cluster_launch_abuse")
+
+
+def test_connect_toll_fraud_fires():
+    bundle = _run("connect", [_event("StartOutboundVoiceContact", "connect.amazonaws.com")])
+    assert _finding(bundle, "toll_fraud")
+
+
+def test_pcs_hpc_abuse_fires():
+    bundle = _run("pcs", [_event("CreateComputeNodeGroup", "pcs.amazonaws.com")])
+    assert _finding(bundle, "hpc_compute_abuse")
+
+
 class _CoverageCloudTrail(FakeCloudTrail):
     """Adds the coverage-discovery calls on top of lookup_events."""
     def __init__(self, events, mgmt=True, rw="All", data_types=None):

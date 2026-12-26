@@ -94,15 +94,26 @@ def test_s3_data_scenario_blind_without_data_events():
     p = _posture(FakeCloudTrail(MULTIREGION_MGMT, mgmt=True))  # no data resource types
     cov = {c["scenario"]: c for c in coverage.coverage_for_spec(p, spec.load_spec("s3"))}
     assert cov["data_exfiltration"]["covered"] is False
+    assert "BLIND" in cov["data_exfiltration"]["reason"]
     assert "AWS::S3::Object" in cov["data_exfiltration"]["reason"]
     # a management scenario on the same spec is still covered
     assert cov["bucket_exposure"]["covered"] is True
 
 
-def test_s3_data_scenario_covered_with_data_events():
+def test_s3_data_scenario_not_readable_even_with_data_events():
+    # Data events enabled => recorded, but LookupEvents can't read them, so the
+    # scenario is still not covered by this engine -- and the reason says so.
     p = _posture(FakeCloudTrail(MULTIREGION_MGMT, mgmt=True, data_types=["AWS::S3::Object"]))
     cov = {c["scenario"]: c for c in coverage.coverage_for_spec(p, spec.load_spec("s3"))}
-    assert cov["data_exfiltration"]["covered"] is True
+    assert cov["data_exfiltration"]["covered"] is False
+    assert "NEEDS DATA-EVENT BACKEND" in cov["data_exfiltration"]["reason"]
+
+
+def test_rdsdata_scenario_always_needs_backend():
+    p = _posture(FakeCloudTrail(MULTIREGION_MGMT, mgmt=True, data_types=["AWS::RDS::DBCluster"]))
+    cov = {c["scenario"]: c for c in coverage.coverage_for_spec(p, spec.load_spec("rdsdata"))}
+    assert cov["data_api_access"]["covered"] is False
+    assert "AWS::RDS::DBCluster" in cov["data_api_access"]["reason"]
 
 
 def test_write_only_trail_adds_read_caveat():

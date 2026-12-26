@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "emr",
+  "event_source": "elasticmapreduce.amazonaws.com",
+  "display_name": "Amazon EMR",
+  "description": "Managed big-data clusters. Attackers launch clusters for cryptomining or add steps to run arbitrary code on cluster nodes under the cluster's IAM roles. Control-plane actions are CloudTrail management events.",
+  "scenarios": [
+    {
+      "id": "cluster_launch_abuse",
+      "title": "EMR cluster launched",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "RunJobFlow starts a cluster of EC2 instances. An unexpected launch -- especially large instance counts -- is a classic cryptomining / resource-abuse signal.",
+      "hunt": {
+        "actions": ["RunJobFlow"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Terminate the unauthorized cluster",
+          "why": "Stops the compute and its cost/mining.",
+          "cli": "aws emr terminate-clusters --cluster-ids <CLUSTER_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Record the cluster's instance groups and bootstrap actions for evidence first; termination protection may need disabling."
+        }
+      ]
+    },
+    {
+      "id": "step_code_execution",
+      "title": "Step added to a cluster",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "AddJobFlowSteps submits a step (a script or JAR) that runs on the cluster under its IAM roles -- arbitrary code execution and a path to the cluster's credentials.",
+      "hunt": {
+        "actions": ["AddJobFlowSteps"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Cancel the step and review its payload",
+          "why": "Stops attacker code and captures what was run.",
+          "cli": "aws emr cancel-steps --cluster-id <CLUSTER_ID> --step-ids <STEP_ID> --region <REGION>",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

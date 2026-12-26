@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "service": "connect",
+  "event_source": "connect.amazonaws.com",
+  "display_name": "Amazon Connect",
+  "description": "Cloud contact center. Attackers abuse it for toll fraud (driving outbound calls/SMS to premium numbers) and to exfiltrate contact data or add rogue agents. Control-plane actions are CloudTrail management events.",
+  "scenarios": [
+    {
+      "id": "toll_fraud",
+      "title": "Outbound contacts / phone numbers claimed",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Driving outbound voice/chat/task contacts, or claiming new phone numbers, is the toll-fraud pattern -- it turns the contact center into a billing-abuse and premium-rate-fraud engine.",
+      "hunt": {
+        "actions": [
+          "StartOutboundVoiceContact", "StartOutboundChatContact", "StartTaskContact",
+          "ClaimPhoneNumber", "AssociatePhoneNumberContactFlow"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Release attacker-claimed numbers and review outbound flows",
+          "why": "Cuts off the numbers and routing driving the fraudulent traffic.",
+          "cli": "aws connect release-phone-number --phone-number-id <PHONE_NUMBER_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the number is not in legitimate use; capture outbound-contact volume for the fraud case first."
+        }
+      ]
+    },
+    {
+      "id": "rogue_access",
+      "title": "User / security profile created or changed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Creating users or editing security profiles can plant a rogue agent/admin in the contact center with access to contact data and recordings.",
+      "hunt": {
+        "actions": ["CreateUser", "UpdateUserSecurityProfiles", "CreateSecurityProfile", "UpdateSecurityProfile"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Disable the rogue user and revert the profile",
+          "why": "Removes the planted access to contacts and recordings.",
+          "cli": "aws connect delete-user --instance-id <INSTANCE_ID> --user-id <USER_ID> --region <REGION>",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

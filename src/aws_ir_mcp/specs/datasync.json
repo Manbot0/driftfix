@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "service": "datasync",
+  "event_source": "datasync.amazonaws.com",
+  "display_name": "AWS DataSync",
+  "description": "Bulk data-transfer service. A known exfiltration path: an attacker creates a location pointing at attacker-controlled storage and a task that copies an S3 bucket / file system to it, then starts the task. All DataSync control-plane actions are CloudTrail management events.",
+  "scenarios": [
+    {
+      "id": "exfiltration_task",
+      "title": "Transfer location / task created and started",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Creating a location (especially an S3/SMB/NFS/object destination the attacker controls) plus a task, then StartTaskExecution, copies large volumes of data out of the account. This is a documented DataSync exfiltration technique.",
+      "hunt": {
+        "actions": [
+          "CreateLocationS3", "CreateLocationSmb", "CreateLocationNfs",
+          "CreateLocationObjectStorage", "CreateTask", "StartTaskExecution", "UpdateTask"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the running execution and disable the task",
+          "why": "Halts in-progress copying before more data leaves the account.",
+          "cli": "aws datasync cancel-task-execution --task-execution-arn <TASK_EXECUTION_ARN> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the task's source and destination locations for evidence (where the data was going) before removing anything."
+        },
+        {
+          "action": "Delete the attacker-created location",
+          "why": "Removes the destination the data was being copied to.",
+          "cli": "aws datasync delete-location --location-arn <LOCATION_ARN> --region <REGION>",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

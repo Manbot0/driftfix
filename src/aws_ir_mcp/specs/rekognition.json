@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "rekognition",
+  "event_source": "rekognition.amazonaws.com",
+  "display_name": "Amazon Rekognition",
+  "description": "Image/video analysis with face search. Abuse is privacy-driven: building or querying face collections to identify or track people, or standing up stream processors for unauthorized surveillance. Control-plane actions are CloudTrail management events (the image/video payloads themselves are not in CloudTrail).",
+  "scenarios": [
+    {
+      "id": "face_collection_abuse",
+      "title": "Face collection built or searched",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Creating a collection and indexing or searching faces enables identifying/tracking individuals. Unexpected collection activity is a privacy-abuse and data-misuse signal.",
+      "hunt": {
+        "actions": ["CreateCollection", "IndexFaces", "SearchFacesByImage", "SearchUsersByImage"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and delete the unauthorized collection",
+          "why": "Removes the stored face vectors the attacker built or queried.",
+          "cli": "aws rekognition delete-collection --collection-id <COLLECTION_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the collection's existence and size for the privacy/evidence record before deleting."
+        }
+      ]
+    },
+    {
+      "id": "stream_surveillance",
+      "title": "Stream processor created",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "A stream processor runs face/label detection over a live Kinesis video stream -- standing one up unexpectedly points at unauthorized surveillance.",
+      "hunt": {
+        "actions": ["CreateStreamProcessor", "StartStreamProcessor"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop and delete the stream processor",
+          "why": "Ends the unauthorized real-time analysis.",
+          "cli": "aws rekognition delete-stream-processor --name <PROCESSOR_NAME> --region <REGION>",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

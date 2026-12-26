@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "service": "rdsdata",
+  "event_source": "rdsdata.amazonaws.com",
+  "display_name": "RDS Data API (Aurora)",
+  "description": "HTTP SQL access to Aurora without a persistent connection. Direct SQL via the Data API is a data-exfiltration and data-tampering path. For Aurora PostgreSQL Serverless v2 and provisioned, Data API calls are CloudTrail DATA events (resource type AWS::RDS::DBCluster); for Aurora Serverless v1 they are management events. Data events are off by default and are not returned by CloudTrail LookupEvents -- reading them requires the data-event backend.",
+  "scenarios": [
+    {
+      "id": "data_api_access",
+      "title": "SQL executed through the Data API",
+      "kind": "common",
+      "severity": "high",
+      "log_source": "data",
+      "rationale": "ExecuteStatement / BatchExecuteStatement run arbitrary SQL against the cluster over HTTP. Unexpected Data API use -- especially broad SELECTs or writes -- is direct data access that bypasses normal DB connection paths.",
+      "hunt": {
+        "actions": ["ExecuteStatement", "BatchExecuteStatement", "BeginTransaction", "CommitTransaction", "ExecuteSql"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revoke the principal's Data API permissions and rotate the secret",
+          "why": "Cuts off HTTP SQL access; the Data API authenticates with a Secrets Manager secret that must be rotated if exposed.",
+          "cli": "# Remove rds-data:* from the principal's policy, then:\naws secretsmanager rotate-secret --secret-id <DB_SECRET_ARN> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the executed statements from the data-event logs for scope before cutting access."
+        }
+      ]
+    }
+  ]
+}

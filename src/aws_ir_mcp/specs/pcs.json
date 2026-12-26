@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "service": "pcs",
+  "event_source": "pcs.amazonaws.com",
+  "display_name": "AWS Parallel Computing Service (PCS)",
+  "description": "Managed HPC (the API-first successor to the ParallelCluster CLI; ParallelCluster itself has no dedicated CloudTrail event source -- its activity surfaces under CloudFormation/EC2). Attackers stand up HPC clusters and compute node groups for large-scale cryptomining. Control-plane actions are CloudTrail management events.",
+  "scenarios": [
+    {
+      "id": "hpc_compute_abuse",
+      "title": "HPC cluster / compute node group created",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Creating a PCS cluster, compute node group, or queue stands up HPC compute -- an expensive, high-core-count resource attractive for cryptomining when unexpected.",
+      "hunt": {
+        "actions": ["CreateCluster", "CreateComputeNodeGroup", "CreateQueue", "UpdateComputeNodeGroup"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized compute node group / cluster",
+          "why": "Stops the HPC compute and its cost/mining.",
+          "cli": "aws pcs delete-compute-node-group --cluster-identifier <CLUSTER_ID> --compute-node-group-identifier <NODE_GROUP_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the cluster is not a legitimate workload; capture node-group instance config for evidence first."
+        }
+      ]
+    }
+  ]
+}

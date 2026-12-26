@@ -190,6 +190,13 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `elb` | exposure/routing change · logging/target tampering |
 | `backup` | recovery-point destruction · immutability (vault-lock) weakening |
 | `acm` | certificate private-key export · certificate tampering |
+| `datasync` | exfiltration via transfer task (attacker-controlled destination) |
+| `emr` | cluster-launch abuse (cryptomining) · step code execution |
+| `connect` | toll fraud (outbound/number claim) · rogue agent/profile |
+| `pcs` | HPC cluster / node-group abuse (cryptomining) |
+| `rekognition` | face-collection abuse · stream-processor surveillance |
+| `sns` | external-endpoint subscription · topic-policy opening · *publish abuse (data)* |
+| `rdsdata` | *SQL via the Aurora Data API (data)* |
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/aws_ir_mcp/specs/SCHEMA.md). It's validated on load,
@@ -216,6 +223,16 @@ per scenario, whether it is **covered** or **blind**:
 `run_service_playbook` runs this first (unless `check_coverage=false`) and labels
 findings accordingly, so a BLIND scenario with no hits is never mistaken for
 all-clear. The derivation is deterministic given the discovered posture.
+
+> **Engine scope — management events only.** The current engine reads CloudTrail
+> via `LookupEvents`, which returns **management events only**. CloudTrail *data
+> events* (S3 object, RDS Data API, SNS publish, …) are never returned by
+> `LookupEvents` — enabled or not — and EKS `audit`/`authenticator`/`controllerManager`
+> logs live in CloudWatch Logs, not CloudTrail. So `log_source: data` scenarios
+> are catalogued here with full containment guidance, but *reading* them (and the
+> EKS in-cluster logs) requires a separate **data-event backend** that queries the
+> trail's S3 destination / CloudWatch. Coverage says exactly this per scenario
+> rather than implying a false all-clear.
 
 ## 🛡️ Containment operator — `recommend_containment`
 

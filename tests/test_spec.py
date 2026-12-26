@@ -110,6 +110,12 @@ def test_core_specs_use_known_event_sources():
         "elb": "elasticloadbalancing.amazonaws.com",
         "backup": "backup.amazonaws.com",
         "acm": "acm.amazonaws.com",
+        "datasync": "datasync.amazonaws.com",
+        "emr": "elasticmapreduce.amazonaws.com",
+        "connect": "connect.amazonaws.com",
+        "pcs": "pcs.amazonaws.com",
+        "rekognition": "rekognition.amazonaws.com",
+        "rdsdata": "rdsdata.amazonaws.com",
     }
     for service, source in expected.items():
         assert spec.load_spec(service)["event_source"] == source

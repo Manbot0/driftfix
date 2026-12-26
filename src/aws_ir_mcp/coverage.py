@@ -28,13 +28,19 @@ from .evidence import EvidenceBundle, Severity
 from .runner import IncidentContext, Step, run_playbook
 from .spec import available_services, load_spec
 
-# Service key -> the CloudTrail data-event resource type that must be logged for
-# that service's data-source scenarios to be visible. Only mappings we are
-# confident of are listed; others fall through to "not auto-detected" (blind).
+# Service key -> the CloudTrail data-event resource type that records that
+# service's data-source scenarios. Only types verified against AWS docs are
+# listed; others fall through to "not auto-detected". NOTE: CloudTrail
+# LookupEvents (this engine) returns management events only -- data events are
+# never returned by it, enabled or not. These mappings tell us whether the data
+# is being *recorded* (to the trail's S3/CloudWatch destination); actually
+# *reading* it requires the separate data-event backend.
 DATA_RESOURCE_TYPE: dict[str, str] = {
     "s3": "AWS::S3::Object",
     "lambda": "AWS::Lambda::Function",
     "dynamodb": "AWS::DynamoDB::Table",
+    "rdsdata": "AWS::RDS::DBCluster",
+    "sns": "AWS::SNS::Topic",
 }
 
 
@@ -165,17 +171,25 @@ def coverage_for_spec(posture: dict[str, Any], spec: dict[str, Any]) -> list[dic
         sid = sc.get("id", "")
         log_source = sc.get("log_source", "management")
         if log_source == "data":
+            # CloudTrail LookupEvents (this engine) returns management events
+            # only, so a data scenario is never readable here -- covered is
+            # always False. The reason distinguishes whether the data is at
+            # least being recorded (data events enabled) from not logged at all.
             rtype = DATA_RESOURCE_TYPE.get(service)
-            if rtype and rtype in data_types:
-                covered, reason = True, f"CloudTrail data events enabled for {rtype}."
-            elif rtype:
-                covered, reason = False, (
-                    f"BLIND: CloudTrail data events for {rtype} are not enabled; "
-                    "this activity is not logged.")
+            covered = False
+            if not rtype:
+                reason = (
+                    f"NEEDS DATA-EVENT BACKEND: {service} data activity is not a "
+                    "management event; its resource type could not be auto-detected.")
+            elif rtype in data_types:
+                reason = (
+                    f"NEEDS DATA-EVENT BACKEND: data events for {rtype} are enabled "
+                    "and recorded, but LookupEvents returns management events only; "
+                    "reading them requires the data-event backend.")
             else:
-                covered, reason = False, (
-                    f"BLIND: requires {service} data-event logging; coverage could "
-                    "not be auto-detected for this resource type.")
+                reason = (
+                    f"BLIND: data events for {rtype} are not enabled, and this "
+                    "engine reads management events only.")
         else:
             if not mgmt_logged:
                 covered, reason = False, "BLIND: no trail is logging management events."

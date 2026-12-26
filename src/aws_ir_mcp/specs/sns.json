@@ -3,7 +3,7 @@
   "service": "sns",
   "event_source": "sns.amazonaws.com",
   "display_name": "Amazon SNS",
-  "description": "Pub/sub messaging. Attackers subscribe external endpoints to siphon messages, or open topic policies cross-account. Control-plane calls are CloudTrail management events; Publish is high-volume data and not covered here.",
+  "description": "Pub/sub messaging. Attackers subscribe external endpoints to siphon messages, open topic policies cross-account, or abuse Publish for spam/smishing. Control-plane calls are CloudTrail management events; Publish/PublishBatch are DATA events (resource type AWS::SNS::Topic), off by default and not returned by LookupEvents -- reading them needs the data-event backend.",
   "scenarios": [
     {
       "id": "subscription_exfiltration",
@@ -41,6 +41,27 @@
           "why": "Removes the cross-account/public access the change granted.",
           "cli": "aws sns set-topic-attributes --topic-arn <TOPIC_ARN> --attribute-name Policy --attribute-value file://known-good-topic-policy.json --region <REGION>",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "publish_abuse",
+      "title": "High-volume / unexpected Publish",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "log_source": "data",
+      "rationale": "Publish / PublishBatch to SMS or email endpoints can be abused for spam, smishing, or billing abuse. These are data events, so a quiet result here means data-event logging is off, not that no messages were sent.",
+      "hunt": {
+        "actions": ["Publish", "PublishBatch"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the publishing principal and apply an SMS spend limit",
+          "why": "Confirms the source and caps billing/abuse from runaway SMS publishing.",
+          "cli": "# Review the caller in the data-event logs; set the monthly SMS spend limit in SNS account settings",
+          "reversible": true,
+          "caution": "Publish volume is only visible if SNS data events are enabled for the topic."
         }
       ]
     }
