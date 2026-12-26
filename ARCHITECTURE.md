@@ -10,7 +10,7 @@ The family:
 |---|---|---|
 | **`deadreckon`** | CloudTrail management-event engine (playbooks + coverage + containment) | live (this repo) |
 | **`deadreckon-extended`** | Extended coverage — the logs you must *enable*: CloudTrail data events + CloudWatch Logs, queryable via Athena, CloudWatch Logs Insights, or local files | planned |
-| **`deadreckon-detect`** | Deterministic behavioural detection — GuardDuty-style and beyond (impossible travel, new-ASN sign-in, credential anomalies), no ML | planned |
+| **`deadreckon-detection`** | Behavioural & stateful detection — GuardDuty-style and beyond (impossible travel, new-ASN sign-in, credential anomalies); thresholds/baselines allowed, still no ML | planned |
 
 ## Principles (unchanged across every layer)
 
@@ -46,9 +46,9 @@ widest-possible IAM policy on every call.
                  ┌──────────────────────── │ ───────────────────────┐
                  ▼                          ▼                         ▼
    ┌───────────────────────┐  ┌───────────────────────┐  ┌────────────────────────┐
-   │  deadreckon (this repo)│  │  deadreckon-extended    │  │  deadreckon-detect      │
+   │  deadreckon (this repo)│  │  deadreckon-extended    │  │  deadreckon-detection  │
    │  CloudTrail MANAGEMENT  │  │  (planned)              │  │  (planned)              │
-   │  events via LookupEvents│  │  logs you must ENABLE   │  │  deterministic detection│
+   │  events via LookupEvents│  │  logs you must ENABLE   │  │  behavioural detection │
    ├───────────────────────┤  ├───────────────────────┤  ├────────────────────────┤
    │ • per-service playbooks │  │ • CloudTrail data events│  │ • impossible travel     │
    │   (spec library)        │  │   + CloudWatch Logs     │  │ • new-region / new-ASN  │
@@ -101,9 +101,9 @@ API), a different IAM surface (Athena/Glue/S3 read, CloudWatch Logs read, or non
 at all in local mode), and a different cost model (data events and log scanning
 are billed).
 
-### 3. `deadreckon-detect` — deterministic detection, GuardDuty & beyond (planned, separate repo)
+### 3. `deadreckon-detection` — behavioural & stateful detection, GuardDuty & beyond (planned, separate repo)
 
-Deterministic behavioural anomaly detection over sign-in / credential-use
+Behavioural & stateful anomaly detection over sign-in / credential-use
 activity — what GuardDuty does and more — without GuardDuty enabled and without ML:
 
 - impossible travel, new-region / new-ASN sign-in, credential-use anomalies.
@@ -124,7 +124,7 @@ One small agent is the "single thing that hooks it all together" for the user:
 4. **Correlate.** Links findings that share an actor / principal / resource
    across servers into a single incident (e.g. a management-event IAM change from
    `deadreckon` + a data-event S3 read from `deadreckon-extended` + an
-   impossible-travel sign-in from `deadreckon-detect` = one story).
+   impossible-travel sign-in from `deadreckon-detection` = one story).
 5. **Export.** Emits a JSON / Markdown incident timeline for handoff.
 
 The orchestrator stays *thin*: no detection logic of its own, so the per-engine

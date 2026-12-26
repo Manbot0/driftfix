@@ -206,7 +206,7 @@ the engine says so when nothing matches, rather than implying all-clear.
 > **`deadreckon`** (this CloudTrail management-event engine) ·
 > **`deadreckon-extended`** (the logs you must enable — data events + CloudWatch,
 > via Athena / CloudWatch Logs Insights / local files) ·
-> **`deadreckon-detect`** (deterministic detection, GuardDuty & beyond).
+> **`deadreckon-detection`** (behavioural & stateful detection, GuardDuty & beyond).
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/deadreckon/specs/SCHEMA.md). It's validated on load,
