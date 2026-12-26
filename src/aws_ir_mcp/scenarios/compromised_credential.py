@@ -18,38 +18,29 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import signals
 from ..cloudtrail import ParsedEvent, lookup_events
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
 
 SCENARIO = "compromised_credential"
 
-# CloudTrail event names that indicate the attacker establishing persistence.
-PERSISTENCE_EVENTS = {
-    "CreateUser",
-    "CreateAccessKey",
-    "CreateLoginProfile",
-    "UpdateLoginProfile",
-    "CreateRole",
-    "CreateServiceSpecificCredential",
-}
 
-# Event names that indicate privilege escalation / permission changes.
-PRIVILEGE_EVENTS = {
-    "AttachUserPolicy",
-    "PutUserPolicy",
-    "AttachRolePolicy",
-    "PutRolePolicy",
-    "AttachGroupPolicy",
-    "PutGroupPolicy",
-    "CreatePolicyVersion",
-    "SetDefaultPolicyVersion",
-    "AddUserToGroup",
-    "UpdateAssumeRolePolicy",
-}
+# Behavioural matchers (by family, via the shared `signals` module) so every
+# variant is captured, not a hardcoded slice.
+def _is_persistence(name: str) -> bool:
+    # New principals or new credentials/console access.
+    return signals.is_principal_creation(name) or signals.is_credential_implant(name)
 
-# Event names that indicate lateral movement off the original credential.
-LATERAL_EVENTS = {"AssumeRole", "GetFederationToken", "GetSessionToken"}
+
+def _is_privilege(name: str) -> bool:
+    # Policy grants, plus a role trust-policy edit by the key.
+    return signals.is_policy_grant(name) or name == "UpdateAssumeRolePolicy"
+
+
+def _is_lateral(name: str) -> bool:
+    # Role assumption (incl. WebIdentity/SAML) or federation/session tokens.
+    return signals.is_role_assumption(name) or signals.is_federation_token(name)
 
 
 def _events(ctx: IncidentContext) -> list[ParsedEvent]:
@@ -152,12 +143,12 @@ def source_analysis(ctx: IncidentContext) -> None:
     )
 
 
-def _match(ctx: IncidentContext, names: set[str]) -> list[ParsedEvent]:
-    return [ev for ev in _events(ctx) if ev.name in names]
+def _match(ctx: IncidentContext, predicate) -> list[ParsedEvent]:
+    return [ev for ev in _events(ctx) if predicate(ev.name)]
 
 
 def persistence_check(ctx: IncidentContext) -> None:
-    hits = _match(ctx, PERSISTENCE_EVENTS)
+    hits = _match(ctx, _is_persistence)
 
     # Also capture the key's current sibling keys, if we know the owner.
     current_keys: list[dict[str, Any]] = []
@@ -199,7 +190,7 @@ def persistence_check(ctx: IncidentContext) -> None:
 
 
 def privilege_escalation(ctx: IncidentContext) -> None:
-    hits = _match(ctx, PRIVILEGE_EVENTS)
+    hits = _match(ctx, _is_privilege)
     if hits:
         ctx.bundle.add_finding(
             step="privilege_escalation",
@@ -221,7 +212,7 @@ def privilege_escalation(ctx: IncidentContext) -> None:
 
 
 def lateral_movement(ctx: IncidentContext) -> None:
-    hits = _match(ctx, LATERAL_EVENTS)
+    hits = _match(ctx, _is_lateral)
     if hits:
         ctx.bundle.add_finding(
             step="lateral_movement",

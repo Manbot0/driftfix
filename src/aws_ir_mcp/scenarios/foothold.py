@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import signals
 from ..cloudtrail import ParsedEvent, lookup_events
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
@@ -37,35 +38,10 @@ SCENARIO = "foothold"
 # in us-east-1.
 DEFAULT_REGION = "us-east-1"
 
-NEW_PRINCIPAL_EVENTS = {"CreateUser", "CreateRole"}
-
-# New long-lived credentials or console access granted to a principal.
-CREDENTIAL_IMPLANT_EVENTS = {
-    "CreateAccessKey",
-    "CreateLoginProfile",
-    "UpdateLoginProfile",
-    "CreateServiceSpecificCredential",
-}
-
-# Permission grants that can hand an attacker standing privilege.
-PRIVILEGE_GRANT_EVENTS = {
-    "AttachUserPolicy",
-    "AttachGroupPolicy",
-    "AttachRolePolicy",
-    "PutUserPolicy",
-    "PutGroupPolicy",
-    "PutRolePolicy",
-    "CreatePolicyVersion",
-    "SetDefaultPolicyVersion",
-    "AddUserToGroup",
-}
-
-# Role trust-policy edits and short-lived-credential minting from a long-lived key.
-TRUST_AND_FEDERATION_EVENTS = {
-    "UpdateAssumeRolePolicy",
-    "GetFederationToken",
-    "GetSessionToken",
-}
+# Principal / credential / grant / trust-and-federation activity is matched by
+# behavioural family via the shared `signals` module (captures every variant,
+# e.g. AssumeRoleWithWebIdentity/SAML, AttachRole/User/GroupPolicy), not by
+# hardcoded name lists.
 
 # Tampering with detective controls / org-wide trusted access.
 CONTROL_TAMPERING_EVENTS = {
@@ -98,8 +74,11 @@ def _events(ctx: IncidentContext) -> list[ParsedEvent]:
     return ctx.cache.get("events", [])
 
 
-def _match(ctx: IncidentContext, names: set[str]) -> list[ParsedEvent]:
-    return [ev for ev in _events(ctx) if ev.name in names]
+def _match(ctx: IncidentContext, matcher) -> list[ParsedEvent]:
+    """Select events by a name predicate (callable) or an exact name set."""
+    if callable(matcher):
+        return [ev for ev in _events(ctx) if matcher(ev.name)]
+    return [ev for ev in _events(ctx) if ev.name in matcher]
 
 
 def _pin(ctx: IncidentContext, events: list[ParsedEvent], note: str) -> None:
@@ -147,7 +126,7 @@ def collect_activity(ctx: IncidentContext) -> None:
 
 
 def new_principals(ctx: IncidentContext) -> None:
-    hits = _match(ctx, NEW_PRINCIPAL_EVENTS)
+    hits = _match(ctx, signals.is_principal_creation)
     _pin(ctx, hits, "new principal")
     sev = Severity.HIGH if hits else Severity.INFO
     ctx.bundle.add_finding(
@@ -161,7 +140,7 @@ def new_principals(ctx: IncidentContext) -> None:
 
 
 def credential_implants(ctx: IncidentContext) -> None:
-    hits = _match(ctx, CREDENTIAL_IMPLANT_EVENTS)
+    hits = _match(ctx, signals.is_credential_implant)
     _pin(ctx, hits, "credential implant")
     sev = Severity.HIGH if hits else Severity.INFO
     ctx.bundle.add_finding(
@@ -177,7 +156,7 @@ def credential_implants(ctx: IncidentContext) -> None:
 
 
 def privilege_grants(ctx: IncidentContext) -> None:
-    hits = _match(ctx, PRIVILEGE_GRANT_EVENTS)
+    hits = _match(ctx, signals.is_policy_grant)
     _pin(ctx, hits, "privilege grant")
     admin = [h for h in hits if _policy_arn(h) == ADMIN_POLICY_ARN]
     if admin:
@@ -196,7 +175,7 @@ def privilege_grants(ctx: IncidentContext) -> None:
 
 
 def trust_and_federation(ctx: IncidentContext) -> None:
-    hits = _match(ctx, TRUST_AND_FEDERATION_EVENTS)
+    hits = _match(ctx, signals.is_trust_or_federation)
     _pin(ctx, hits, "trust/federation")
     sev = Severity.HIGH if hits else Severity.INFO
     ctx.bundle.add_finding(
@@ -212,10 +191,11 @@ def trust_and_federation(ctx: IncidentContext) -> None:
 
 
 def lambda_backdoor(ctx: IncidentContext) -> None:
-    iam_write = NEW_PRINCIPAL_EVENTS | CREDENTIAL_IMPLANT_EVENTS | PRIVILEGE_GRANT_EVENTS
     hits = [
         ev for ev in _events(ctx)
-        if ev.name in iam_write and ev.user_agent and LAMBDA_USER_AGENT in ev.user_agent
+        if signals.is_iam_write(ev.name)
+        and ev.user_agent
+        and LAMBDA_USER_AGENT in ev.user_agent
     ]
     _pin(ctx, hits, "IAM write from Lambda")
     sev = Severity.CRITICAL if hits else Severity.INFO

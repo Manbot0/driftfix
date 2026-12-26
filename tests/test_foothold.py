@@ -109,6 +109,26 @@ def test_federation_and_trust_flagged():
     assert _step(bundle, "trust_and_federation")["severity"] == "high"
 
 
+def test_assume_role_variants_caught_by_family():
+    # Variants beyond plain AssumeRole must be captured.
+    for name in ("AssumeRoleWithWebIdentity", "AssumeRoleWithSAML", "GetSessionToken"):
+        bundle = _run([_event(name, "2026-12-21T00:00:00+00:00", "sts.amazonaws.com")])
+        assert _step(bundle, "trust_and_federation")["severity"] == "high", name
+
+
+def test_role_and_group_policy_grants_caught():
+    # AttachRolePolicy / AttachGroupPolicy, not just AttachUserPolicy.
+    for name in ("AttachRolePolicy", "AttachGroupPolicy", "PutRolePolicy"):
+        bundle = _run([_event(name, "2026-12-21T00:00:00+00:00")])
+        assert _step(bundle, "privilege_grants")["severity"] in ("high", "critical"), name
+
+
+def test_get_role_recon_is_not_a_foothold_action():
+    # Read/recon (GetRole) must not trip the foothold flags.
+    bundle = _run([_event("GetRole", "2026-12-21T00:00:00+00:00")])
+    assert bundle["highest_severity"] in ("info", "low")
+
+
 def test_iam_write_from_lambda_is_critical():
     bundle = _run([
         _event("CreateUser", "2026-12-21T00:00:00+00:00",
