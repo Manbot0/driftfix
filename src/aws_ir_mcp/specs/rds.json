@@ -1,0 +1,71 @@
+{
+  "schema_version": "1.0",
+  "service": "rds",
+  "event_source": "rds.amazonaws.com",
+  "display_name": "Amazon RDS",
+  "description": "Managed relational databases. Attackers exfiltrate whole databases by sharing snapshots, expose instances to the internet, or destroy data. Control-plane calls are CloudTrail management events.",
+  "scenarios": [
+    {
+      "id": "snapshot_exposure",
+      "title": "DB snapshot shared externally",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "Modifying a snapshot attribute to add another account (or 'all') lets an attacker restore your entire database elsewhere -- full data exfiltration without reading a single row.",
+      "hunt": {
+        "actions": ["ModifyDBSnapshotAttribute", "ModifyDBClusterSnapshotAttribute"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Make the snapshot private again",
+          "why": "Removes external restore access to the database copy.",
+          "cli": "aws rds modify-db-snapshot-attribute --db-snapshot-identifier <SNAPSHOT_ID> --attribute-name restore --values-to-remove all <ACCOUNT_ID> --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "public_exposure",
+      "title": "DB made public / copy restored",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Making an instance publicly accessible, or restoring a snapshot into a new (attacker-reachable) instance, exposes the data to the internet.",
+      "hunt": {
+        "actions": [
+          "ModifyDBInstance", "CreateDBInstance",
+          "RestoreDBInstanceFromDBSnapshot", "RestoreDBClusterFromSnapshot"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove public accessibility from the instance",
+          "why": "Takes the database off the public internet.",
+          "cli": "aws rds modify-db-instance --db-instance-identifier <DB_ID> --no-publicly-accessible --apply-immediately --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the instance's intended exposure; review any attacker-restored copy."
+        }
+      ]
+    },
+    {
+      "id": "destruction",
+      "title": "DB instance / cluster deleted or stopped",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Deleting (especially skipping the final snapshot) or stopping databases is a destruction / extortion signal.",
+      "hunt": {
+        "actions": ["DeleteDBInstance", "DeleteDBCluster", "StopDBInstance", "StopDBCluster"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and, if stopped, restart; restore from snapshot if deleted",
+          "why": "Recovers availability; a deleted DB must be restored from its latest snapshot.",
+          "cli": "aws rds start-db-instance --db-instance-identifier <DB_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "If deleted with SkipFinalSnapshot, only prior automated/manual snapshots can recover it."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "sqs",
+  "event_source": "sqs.amazonaws.com",
+  "display_name": "Amazon SQS",
+  "description": "Managed message queues. Attackers open queue policies cross-account to read or inject messages, or purge/delete queues to disrupt processing. Control-plane calls are CloudTrail management events; SendMessage/ReceiveMessage are data-plane and not covered here.",
+  "scenarios": [
+    {
+      "id": "queue_policy_opening",
+      "title": "Queue policy opened",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Changing queue attributes or adding a permission can grant other accounts access to read or send messages -- message theft or injection.",
+      "hunt": {
+        "actions": ["SetQueueAttributes", "AddPermission", "CreateQueue"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the queue access policy",
+          "why": "Removes the cross-account/public access the change granted.",
+          "cli": "aws sqs set-queue-attributes --queue-url <QUEUE_URL> --attributes Policy=file://known-good-queue-policy.json --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "queue_destruction",
+      "title": "Queue purged or deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Purging or deleting a queue destroys in-flight messages and disrupts downstream processing -- a disruption / anti-recovery signal.",
+      "hunt": {
+        "actions": ["PurgeQueue", "DeleteQueue"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the actor and restore the queue if needed",
+          "why": "Confirms whether the purge/delete was authorized; a deleted queue must be recreated.",
+          "cli": "# Review the caller in the finding; recreate the queue and re-point producers/consumers",
+          "reversible": false,
+          "caution": "Purged messages cannot be recovered."
+        }
+      ]
+    }
+  ]
+}

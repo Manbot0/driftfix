@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0",
+  "service": "lambda",
+  "event_source": "lambda.amazonaws.com",
+  "display_name": "AWS Lambda",
+  "description": "Serverless compute. Abused to plant persistent code, expose functions cross-account or publicly, or wire malicious triggers. Note: Lambda CloudTrail event names carry API-version suffixes (e.g. CreateFunction20150331, AddPermission20150331v2), so these scenarios match by prefix.",
+  "scenarios": [
+    {
+      "id": "function_backdoor",
+      "title": "Function code / config change",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Creating a function or updating its code/configuration is how an attacker plants persistent, credential-bearing code. The behaviour is the code/config mutation.",
+      "hunt": {
+        "actions": ["CreateFunction", "UpdateFunctionCode", "UpdateFunctionConfiguration", "PublishLayerVersion"],
+        "prefixes": ["CreateFunction20", "UpdateFunctionCode", "UpdateFunctionConfiguration", "PublishLayerVersion"],
+        "mode": "any"
+      },
+      "references": ["https://docs.aws.amazon.com/lambda/latest/dg/logging-using-cloudtrail.html"],
+      "containment": [
+        {
+          "action": "Throttle the function to zero concurrency",
+          "why": "Stops the function executing while preserving it for forensics.",
+          "cli": "aws lambda put-function-concurrency --function-name <FN> --reserved-concurrent-executions 0 --region <REGION>",
+          "reversible": true,
+          "caution": "Then review the code/layer and the function's execution-role policies."
+        }
+      ]
+    },
+    {
+      "id": "public_exposure",
+      "title": "Function exposed cross-account / publicly",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Adding a resource-policy permission, a public function URL, or a layer-version permission lets an outside principal invoke the function or read its layers.",
+      "hunt": {
+        "actions": ["AddPermission", "CreateFunctionUrlConfig", "UpdateFunctionUrlConfig", "AddLayerVersionPermission"],
+        "prefixes": ["AddPermission", "CreateFunctionUrlConfig", "UpdateFunctionUrlConfig", "AddLayerVersionPermission"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove the resource-policy grant",
+          "why": "Revokes the external invoke permission the attacker added.",
+          "cli": "aws lambda remove-permission --function-name <FN> --statement-id <SID> --region <REGION>",
+          "reversible": true,
+          "caution": "For a public URL, delete the function-url config instead."
+        }
+      ]
+    },
+    {
+      "id": "trigger_wiring",
+      "title": "Event-source trigger wired",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Creating an event-source mapping wires a function to a stream/queue the attacker controls or wants to process, enabling automated, persistent execution.",
+      "hunt": {
+        "actions": ["CreateEventSourceMapping", "UpdateEventSourceMapping"],
+        "prefixes": ["CreateEventSourceMapping", "UpdateEventSourceMapping"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized event-source mapping",
+          "why": "Cuts the automated trigger feeding the function.",
+          "cli": "aws lambda delete-event-source-mapping --uuid <MAPPING_UUID> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the mapping is not part of a legitimate pipeline first."
+        }
+      ]
+    }
+  ]
+}

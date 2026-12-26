@@ -142,6 +142,31 @@ def test_ses_outbound_abuse_is_data_sourced_and_fires():
     assert _finding(bundle, "outbound_email_abuse")
 
 
+def test_lambda_prefix_matches_version_suffixed_event():
+    # CloudTrail logs Lambda with API-version suffixes; prefix match must catch it.
+    bundle = _run("lambda", [_event("CreateFunction20150331", "lambda.amazonaws.com")])
+    assert _finding(bundle, "function_backdoor")
+    bundle2 = _run("lambda", [_event("AddPermission20150331v2", "lambda.amazonaws.com")])
+    assert _finding(bundle2, "public_exposure")
+
+
+def test_kms_key_destruction_is_critical():
+    bundle = _run("kms", [_event("ScheduleKeyDeletion", "kms.amazonaws.com")])
+    hit = _finding(bundle, "key_destruction")
+    assert hit and hit[0]["severity"] == "critical"
+
+
+def test_secrets_exfiltration_fires():
+    bundle = _run("secretsmanager", [_event("GetSecretValue", "secretsmanager.amazonaws.com")])
+    assert _finding(bundle, "secret_exfiltration")
+
+
+def test_cloudtrail_stoplogging_is_critical():
+    bundle = _run("cloudtrail", [_event("StopLogging", "cloudtrail.amazonaws.com")])
+    hit = _finding(bundle, "logging_disabled")
+    assert hit and hit[0]["severity"] == "critical"
+
+
 def test_audit_trail_records_calls():
     bundle = _run("iam", [_event("CreateAccessKey", "iam.amazonaws.com")])
     ops = {(a["service"], a["operation"]) for a in bundle["actions"]}

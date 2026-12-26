@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "service": "kms",
+  "event_source": "kms.amazonaws.com",
+  "display_name": "AWS KMS",
+  "description": "Key management. Attackers destroy or disable keys (data loss / ransomware), grant external principals decrypt access, or bulk-decrypt data. KMS cryptographic operations are logged to CloudTrail as management events by default.",
+  "scenarios": [
+    {
+      "id": "key_destruction",
+      "title": "Key scheduled for deletion / disabled",
+      "kind": "common",
+      "severity": "critical",
+      "rationale": "Scheduling key deletion, disabling a key, or disabling rotation makes everything encrypted under it unrecoverable -- a ransomware / destruction signal.",
+      "hunt": {
+        "actions": ["ScheduleKeyDeletion", "DisableKey", "DisableKeyRotation"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Cancel the key deletion and re-enable the key",
+          "why": "Restores the key before the deletion window elapses (deletion is irreversible once it completes).",
+          "cli": "aws kms cancel-key-deletion --key-id <KEY_ID> --region <REGION> && aws kms enable-key --key-id <KEY_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Act before the scheduled deletion date; after it, the key and its ciphertext are gone."
+        }
+      ]
+    },
+    {
+      "id": "key_policy_backdoor",
+      "title": "Key policy / grant opened to another principal",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Rewriting a key policy or creating a grant can let an external principal decrypt data protected by the key -- silent data access without touching the data itself.",
+      "hunt": {
+        "actions": ["PutKeyPolicy", "CreateGrant"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revoke the grant / restore the key policy",
+          "why": "Removes the external principal's decrypt access.",
+          "cli": "aws kms revoke-grant --key-id <KEY_ID> --grant-id <GRANT_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "For a policy change, re-put the known-good key policy; save the current one first."
+        }
+      ]
+    },
+    {
+      "id": "bulk_decrypt",
+      "title": "Bulk decrypt / re-encrypt",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "A spike of Decrypt / GenerateDataKey / ReEncrypt by an unexpected principal indicates data being read or staged for exfiltration.",
+      "hunt": {
+        "actions": ["Decrypt", "GenerateDataKey", "GenerateDataKeyWithoutPlaintext", "ReEncryptFrom", "ReEncryptTo"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the decrypting principal; deactivate if unexpected",
+          "why": "Cuts further decryption by a credential that should not be using the key.",
+          "cli": "aws iam update-access-key --access-key-id <KEY_ID> --user-name <USER> --status Inactive",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

@@ -82,6 +82,16 @@ def test_core_specs_use_known_event_sources():
         "ses": "ses.amazonaws.com",
         "cognito": "cognito-idp.amazonaws.com",
         "bedrock": "bedrock.amazonaws.com",
+        "lambda": "lambda.amazonaws.com",
+        "sts": "sts.amazonaws.com",
+        "kms": "kms.amazonaws.com",
+        "secretsmanager": "secretsmanager.amazonaws.com",
+        "rds": "rds.amazonaws.com",
+        "dynamodb": "dynamodb.amazonaws.com",
+        "cloudtrail": "cloudtrail.amazonaws.com",
+        "guardduty": "guardduty.amazonaws.com",
+        "sns": "sns.amazonaws.com",
+        "sqs": "sqs.amazonaws.com",
     }
     for service, source in expected.items():
         assert spec.load_spec(service)["event_source"] == source

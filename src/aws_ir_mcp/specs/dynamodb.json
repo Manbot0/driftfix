@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "service": "dynamodb",
+  "event_source": "dynamodb.amazonaws.com",
+  "display_name": "Amazon DynamoDB",
+  "description": "Managed NoSQL database. Attackers exfiltrate tables via export/backup, or destroy data and its recovery points. Control-plane calls are CloudTrail management events; item-level reads are data events (not covered here).",
+  "scenarios": [
+    {
+      "id": "table_exfiltration",
+      "title": "Table exported / backed up",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Exporting a table to S3 or creating a backup copies the whole dataset -- a bulk-exfiltration path that needs no item-level reads.",
+      "hunt": {
+        "actions": ["ExportTableToPointInTime", "CreateBackup"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the export destination and access",
+          "why": "Confirm where the data went and lock down the destination bucket / backup.",
+          "cli": "# Inspect the export's S3 bucket from the finding; restrict its policy and review access",
+          "reversible": false,
+          "caution": "Data already exported should be treated as exposed."
+        }
+      ]
+    },
+    {
+      "id": "recovery_tampering",
+      "title": "Table / recovery points destroyed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Disabling point-in-time recovery, deleting backups, or deleting a table removes the ability to recover -- the setup for destruction or extortion.",
+      "hunt": {
+        "actions": ["UpdateContinuousBackups", "DeleteBackup", "DeleteTable"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable point-in-time recovery",
+          "why": "Restores the ability to recover the table to a recent timestamp.",
+          "cli": "aws dynamodb update-continuous-backups --table-name <TABLE> --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true --region <REGION>",
+          "reversible": true,
+          "caution": "A deleted table can only be recovered from a backup or an export."
+        }
+      ]
+    }
+  ]
+}

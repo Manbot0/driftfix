@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "sns",
+  "event_source": "sns.amazonaws.com",
+  "display_name": "Amazon SNS",
+  "description": "Pub/sub messaging. Attackers subscribe external endpoints to siphon messages, or open topic policies cross-account. Control-plane calls are CloudTrail management events; Publish is high-volume data and not covered here.",
+  "scenarios": [
+    {
+      "id": "subscription_exfiltration",
+      "title": "External endpoint subscribed",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Subscribing an attacker-controlled email / HTTP(S) / Lambda endpoint to a topic quietly exfiltrates every message published to it.",
+      "hunt": {
+        "actions": ["Subscribe"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized subscription",
+          "why": "Stops messages flowing to the attacker's endpoint.",
+          "cli": "aws sns unsubscribe --subscription-arn <SUBSCRIPTION_ARN> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the subscription endpoint from the finding before removing."
+        }
+      ]
+    },
+    {
+      "id": "topic_policy_opening",
+      "title": "Topic policy opened",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Rewriting topic attributes or adding a permission can let other accounts publish to or subscribe to the topic -- enabling message injection or theft.",
+      "hunt": {
+        "actions": ["SetTopicAttributes", "AddPermission"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the topic access policy",
+          "why": "Removes the cross-account/public access the change granted.",
+          "cli": "aws sns set-topic-attributes --topic-arn <TOPIC_ARN> --attribute-name Policy --attribute-value file://known-good-topic-policy.json --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

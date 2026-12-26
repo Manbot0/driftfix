@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0",
+  "service": "guardduty",
+  "event_source": "guardduty.amazonaws.com",
+  "display_name": "Amazon GuardDuty",
+  "description": "Threat-detection service. Attackers disable detectors or quietly suppress findings / trust-list their own infrastructure to operate undetected.",
+  "scenarios": [
+    {
+      "id": "detector_disabled",
+      "title": "Detector disabled or members removed",
+      "kind": "common",
+      "severity": "critical",
+      "rationale": "Deleting or disabling the detector, or detaching member accounts, turns off threat detection for the account -- a direct defense-evasion move.",
+      "hunt": {
+        "actions": [
+          "DeleteDetector", "UpdateDetector",
+          "StopMonitoringMembers", "DisassociateMembers", "DeleteMembers"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable the detector",
+          "why": "Restores threat detection the attacker turned off.",
+          "cli": "aws guardduty update-detector --detector-id <DETECTOR_ID> --enable --region <REGION>",
+          "reversible": true,
+          "caution": "A deleted detector must be recreated; re-associate any removed members."
+        }
+      ]
+    },
+    {
+      "id": "finding_suppression",
+      "title": "Findings suppressed / IPs trust-listed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Auto-archive filters and trusted-IP sets can hide an attacker's own activity from GuardDuty while the service still appears enabled.",
+      "hunt": {
+        "actions": ["CreateFilter", "UpdateFilter", "CreateIPSet", "UpdateIPSet"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and remove the suppression filter / trusted-IP set",
+          "why": "Restores visibility into activity the attacker hid.",
+          "cli": "aws guardduty delete-filter --detector-id <DETECTOR_ID> --filter-name <FILTER_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the filter/IP set is not a legitimate tuning before deleting."
+        }
+      ]
+    }
+  ]
+}

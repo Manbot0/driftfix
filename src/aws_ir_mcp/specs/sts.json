@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "service": "sts",
+  "event_source": "sts.amazonaws.com",
+  "display_name": "AWS STS",
+  "description": "Temporary-credential service. Attackers mint federation/session tokens, assume roles via external identity providers, or escalate to account root. STS events are global and land in us-east-1. Plain AssumeRole is deliberately excluded here as too noisy; the higher-signal flows are below.",
+  "scenarios": [
+    {
+      "id": "federation_token_minting",
+      "title": "Federation / session token minted",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "GetFederationToken and GetSessionToken mint credentials that can outlive or launder the original key; a common step in extending access from a compromised long-term key.",
+      "hunt": {
+        "actions": ["GetFederationToken", "GetSessionToken"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Deactivate the minting key and revoke issued sessions",
+          "why": "The minted temporary credentials derive from the long-term key; neutralise the source.",
+          "cli": "aws iam update-access-key --access-key-id <KEY_ID> --user-name <USER> --status Inactive",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "external_federation",
+      "title": "Role assumed via web-identity / SAML",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "AssumeRoleWithWebIdentity / AssumeRoleWithSAML use an external IdP trust. Unexpected use can mean a rogue IdP (see the IAM trust_tampering scenario) is being exercised.",
+      "hunt": {
+        "actions": ["AssumeRoleWithWebIdentity", "AssumeRoleWithSAML"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the role's trust policy and revoke older sessions",
+          "why": "Confirms the IdP is legitimate and cuts sessions issued before containment.",
+          "cli": "aws iam get-role --role-name <ROLE>",
+          "reversible": true,
+          "caution": "If the trust was tampered with, revert it and attach a token-issue-time deny policy."
+        }
+      ]
+    },
+    {
+      "id": "assume_root",
+      "title": "Escalation to account root (AssumeRoot)",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "sts:AssumeRoot grants short-term root access to a member account from the management account -- a powerful escalation path that should be rare and tightly scoped.",
+      "hunt": {
+        "actions": ["AssumeRoot"],
+        "mode": "any"
+      },
+      "references": ["https://www.elastic.co/security-labs/blog/exploring-aws-sts-assumeroot"],
+      "containment": [
+        {
+          "action": "Investigate the management-account principal and scope",
+          "why": "Root access to a member account is high-impact; confirm it was authorized and bounded.",
+          "cli": "# Review the caller in the finding; restrict who may call sts:AssumeRoot via SCP",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

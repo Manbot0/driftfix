@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "service": "cloudtrail",
+  "event_source": "cloudtrail.amazonaws.com",
+  "display_name": "AWS CloudTrail",
+  "description": "The audit log itself. Tampering with CloudTrail is high-signal defense evasion -- it blinds every other detection in this server.",
+  "scenarios": [
+    {
+      "id": "logging_disabled",
+      "title": "Trail stopped or deleted",
+      "kind": "common",
+      "severity": "critical",
+      "rationale": "Stopping logging or deleting a trail removes the primary record of activity -- almost always malicious and worth immediate attention.",
+      "hunt": {
+        "actions": ["StopLogging", "DeleteTrail", "DeleteEventDataStore"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restart logging on the trail",
+          "why": "Restores the audit record the attacker cut.",
+          "cli": "aws cloudtrail start-logging --name <TRAIL_NAME>",
+          "reversible": true,
+          "caution": "A deleted trail must be recreated; a deleted event data store may be within its retention/undo window."
+        }
+      ]
+    },
+    {
+      "id": "trail_tampering",
+      "title": "Trail configuration narrowed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Changing a trail (e.g. off multi-region/global) or rewriting event selectors can silently exclude the attacker's activity from the log while the trail still appears healthy.",
+      "hunt": {
+        "actions": ["UpdateTrail", "PutEventSelectors"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the known-good trail configuration",
+          "why": "Re-includes the activity the change excluded.",
+          "cli": "aws cloudtrail put-event-selectors --trail-name <TRAIL_NAME> --event-selectors file://known-good-selectors.json",
+          "reversible": true,
+          "caution": "Confirm multi-region and global-service-event settings too."
+        }
+      ]
+    }
+  ]
+}
