@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "service": "bedrockmantle",
+  "event_source": "bedrock-mantle.amazonaws.com",
+  "display_name": "Amazon Bedrock Mantle",
+  "description": "Bedrock's OpenAI- and Anthropic-compatible inference endpoint (bedrock-mantle.<region>.api.aws). Critically, its activity is logged under event source bedrock-mantle.amazonaws.com -- NOT bedrock.amazonaws.com -- so LLMjacking detections that filter on classic Bedrock miss it entirely. Mantle inference is recorded as CreateInference, a DATA event (off by default, not returned by LookupEvents); classic bedrock-runtime InvokeModel is a management event by contrast.",
+  "scenarios": [
+    {
+      "id": "mantle_inference_abuse",
+      "title": "Inference via the Mantle endpoint",
+      "kind": "hypothetical",
+      "severity": "high",
+      "log_source": "data",
+      "rationale": "CreateInference on the Mantle endpoint is model invocation via OpenAI/Anthropic-compatible APIs or API keys. Unexpected use is LLMjacking (stolen-credential model abuse / cost) on a path that classic bedrock.amazonaws.com detections do not see.",
+      "hunt": {
+        "actions": ["CreateInference"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Scope down bedrock-mantle access and rotate the Bedrock API key used",
+          "why": "Mantle accepts API-key and SDK auth; cutting the principal's access and rotating the key stops the abuse.",
+          "cli": "# Remove bedrock-mantle:* from the principal's policy; rotate/disable the Bedrock API key in use",
+          "reversible": true,
+          "caution": "Mantle inference is a data event under bedrock-mantle.amazonaws.com -- detections filtering on bedrock.amazonaws.com or bedrock-runtime miss it; read these from the trail's S3 destination."
+        }
+      ]
+    }
+  ]
+}

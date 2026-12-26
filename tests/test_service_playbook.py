@@ -235,6 +235,12 @@ def test_pcs_hpc_abuse_fires():
     assert _finding(bundle, "hpc_compute_abuse")
 
 
+def test_agentcore_runtime_backdoor_is_critical():
+    bundle = _run("agentcore", [_event("CreateAgentRuntime", "bedrock-agentcore.amazonaws.com")])
+    hit = _finding(bundle, "runtime_backdoor")
+    assert hit and hit[0]["severity"] == "critical"
+
+
 class _CoverageCloudTrail(FakeCloudTrail):
     """Adds the coverage-discovery calls on top of lookup_events."""
     def __init__(self, events, mgmt=True, rw="All", data_types=None):

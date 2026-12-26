@@ -197,6 +197,8 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `rekognition` | face-collection abuse · stream-processor surveillance |
 | `sns` | external-endpoint subscription · topic-policy opening · *publish abuse (data)* |
 | `rdsdata` | *SQL via the Aurora Data API (data)* |
+| `agentcore` | agent-runtime/gateway backdoor (PassRole code exec) · *invocation abuse (data)* |
+| `bedrockmantle` | *LLMjacking via the Mantle endpoint (data; missed by `bedrock.amazonaws.com` detections)* |
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/aws_ir_mcp/specs/SCHEMA.md). It's validated on load,

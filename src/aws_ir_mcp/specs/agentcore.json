@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "service": "agentcore",
+  "event_source": "bedrock-agentcore.amazonaws.com",
+  "display_name": "Amazon Bedrock AgentCore",
+  "description": "Managed runtime for AI agents. Control and data plane share event source bedrock-agentcore.amazonaws.com. Creating an agent runtime from an attacker container image with a passed execution role is code execution under that role (a documented privesc path). Runtime invocation (InvokeAgentRuntime / ...CommandShell), Gateway (AWS::BedrockAgentCore::Gateway) and Web Search (AWS::BedrockAgentCore::WebSearch) are DATA events -- off by default and not returned by LookupEvents.",
+  "scenarios": [
+    {
+      "id": "runtime_backdoor",
+      "title": "Agent runtime / gateway created",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "CreateAgentRuntime (management, logged by default) records the execution roleArn and container image URI. An attacker who can create a runtime from their own image and pass a role runs code with that role's permissions -- execution and persistence in one call.",
+      "hunt": {
+        "actions": ["CreateAgentRuntime", "CreateAgentRuntimeEndpoint", "CreateGateway", "UpdateAgentRuntime"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the attacker-created runtime and review its execution role",
+          "why": "Removes the code-execution foothold; the runtime runs with an IAM role granted via iam:PassRole.",
+          "cli": "aws bedrock-agentcore-control delete-agent-runtime --agent-runtime-id <RUNTIME_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "CreateAgentRuntime records roleArn and containerUri in clear -- capture both for evidence, and review the passed role and the iam:PassRole grant that allowed it."
+        }
+      ]
+    },
+    {
+      "id": "agent_invocation_abuse",
+      "title": "Agent runtime invoked / command shell used",
+      "kind": "hypothetical",
+      "severity": "high",
+      "log_source": "data",
+      "rationale": "InvokeAgentRuntime and the command / command-shell variants drive the agent (and can run commands) under its role. These are data events, so a quiet result means invocation logging is off, not that the agent was idle.",
+      "hunt": {
+        "actions": ["InvokeAgentRuntime", "InvokeAgentRuntimeCommand", "InvokeAgentRuntimeCommandShell", "InvokeGateway", "InvokeWebSearch"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revoke bedrock-agentcore:InvokeAgentRuntime from the principal",
+          "why": "Cuts off invocation and command execution against the runtime.",
+          "cli": "# Remove bedrock-agentcore:InvokeAgentRuntime and the other Invoke* actions on the runtime from the principal's policy",
+          "reversible": true,
+          "caution": "Invocations are data events -- visible only if AgentCore data-event logging is enabled; read them from the trail's S3 destination, not Event history."
+        }
+      ]
+    }
+  ]
+}
