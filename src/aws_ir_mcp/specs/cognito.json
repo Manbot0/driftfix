@@ -1,0 +1,98 @@
+{
+  "schema_version": "1.0",
+  "service": "cognito",
+  "event_source": "cognito-idp.amazonaws.com",
+  "display_name": "Amazon Cognito (user pools)",
+  "description": "User-directory and authentication service. Attackers abuse admin APIs to plant or elevate pool users, weaken MFA, or inject a rogue federated identity provider. Coverage caveat: authenticated admin/config operations are reliably logged to CloudTrail as management events, but unauthenticated self-service calls (SignUp, InitiateAuth, ForgotPassword) are not guaranteed to appear by those names -- absence does not mean they did not happen.",
+  "scenarios": [
+    {
+      "id": "admin_user_manipulation",
+      "title": "Admin user creation / password / group change",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "With admin credentials, creating a pool user, setting its password, or adding it to a group plants a backdoor identity or elevates one. The behaviour is the admin mutation of the directory.",
+      "hunt": {
+        "actions": [
+          "AdminCreateUser", "AdminSetUserPassword", "AdminAddUserToGroup",
+          "AdminUpdateUserAttributes", "AdminResetUserPassword", "AdminEnableUser"
+        ],
+        "mode": "any"
+      },
+      "references": ["https://docs.aws.amazon.com/cognito/latest/developerguide/logging-using-cloudtrail.html"],
+      "containment": [
+        {
+          "action": "Disable the affected pool user",
+          "why": "Blocks the planted/elevated identity while preserving it for forensics.",
+          "cli": "aws cognito-idp admin-disable-user --user-pool-id <POOL_ID> --username <USERNAME>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "pool_config_tampering",
+      "title": "User pool / app client config weakened",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Changing pool settings, MFA configuration, or app clients can disable MFA, widen allowed auth flows, or add an attacker-controlled client -- all enabling account takeover.",
+      "hunt": {
+        "actions": [
+          "UpdateUserPool", "SetUserPoolMfaConfig",
+          "CreateUserPoolClient", "UpdateUserPoolClient"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore MFA enforcement on the pool",
+          "why": "Re-imposes the authentication control the change may have weakened.",
+          "cli": "aws cognito-idp set-user-pool-mfa-config --user-pool-id <POOL_ID> --mfa-configuration ON",
+          "reversible": true,
+          "caution": "Review UpdateUserPool/app-client diffs; revert any attacker-added client."
+        }
+      ]
+    },
+    {
+      "id": "federation_injection",
+      "title": "Rogue identity provider added",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Adding or editing a federated identity provider on a user pool lets an external IdP mint pool identities -- a durable federated backdoor.",
+      "hunt": {
+        "actions": ["CreateIdentityProvider", "UpdateIdentityProvider"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove the rogue identity provider",
+          "why": "Cuts off federated sign-in via the attacker's IdP.",
+          "cli": "aws cognito-idp delete-identity-provider --user-pool-id <POOL_ID> --provider-name <PROVIDER_NAME>",
+          "reversible": false,
+          "caution": "Confirm the provider is not a legitimate SSO integration first."
+        }
+      ]
+    },
+    {
+      "id": "self_registration_abuse",
+      "title": "Self-service registration / auth abuse",
+      "kind": "common",
+      "severity": "medium",
+      "rationale": "Agentic campaigns abuse public user-pool self-registration to obtain tokens and exchange them for AWS credentials. Fires on managed-login / hosted-UI events; note that direct unauthenticated API calls may not all be logged by name.",
+      "hunt": {
+        "actions": [
+          "SignUp", "ConfirmSignUp", "InitiateAuth", "ForgotPassword",
+          "ResendConfirmationCode", "signup_POST", "Signup_POST", "login_POST"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Disable self-service sign-up on the pool",
+          "why": "Stops anonymous account creation used as the entry point.",
+          "cli": "aws cognito-idp update-user-pool --user-pool-id <POOL_ID> --admin-create-user-config AllowAdminCreateUserOnly=true",
+          "reversible": true,
+          "caution": "This blocks legitimate self-registration too; confirm the app's expected flow."
+        }
+      ]
+    }
+  ]
+}

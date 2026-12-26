@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.0",
+  "service": "bedrock",
+  "event_source": "bedrock.amazonaws.com",
+  "display_name": "Amazon Bedrock",
+  "description": "Managed foundation-model service -- the target of LLMjacking, where stolen credentials are used to run up a large model-invocation bill, and of logging tampering to hide it. Invocation calls on the bedrock-runtime endpoint are CloudTrail management events, logged by default. (The bedrock-mantle endpoint is a separate namespace and spec.)",
+  "scenarios": [
+    {
+      "id": "llmjacking_invocation",
+      "title": "Model invocation abuse (LLMjacking)",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Stolen credentials invoking foundation models to run up cost or exfiltrate model access. The behaviour is the invocation itself; these are management events, visible without data-event logging.",
+      "hunt": {
+        "actions": ["InvokeModel", "InvokeModelWithResponseStream", "Converse", "ConverseStream"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/bedrock/latest/userguide/logging-using-cloudtrail.html",
+        "https://www.sysdig.com/blog/llmjacking-stolen-cloud-credentials-used-in-new-ai-attack"
+      ],
+      "containment": [
+        {
+          "action": "Deactivate the invoking principal's access key",
+          "why": "Stops further billable invocations by the compromised credential.",
+          "cli": "aws iam update-access-key --access-key-id <KEY_ID> --user-name <USER> --status Inactive",
+          "reversible": true,
+          "caution": "For a bearer/API key or assumed role, revoke that instead and revoke older sessions; bedrock-runtime and bedrock-mantle use separate IAM namespaces, so deny both."
+        }
+      ]
+    },
+    {
+      "id": "model_enumeration",
+      "title": "Foundation-model enumeration / key testing",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Listing models and reading logging configuration is how an attacker checks what a stolen key can reach before invoking. Often paired with InvokeModel calls failing AccessDenied/ValidationException.",
+      "hunt": {
+        "actions": ["ListFoundationModels", "GetFoundationModelAvailability", "GetModelInvocationLoggingConfiguration"],
+        "mode": "any"
+      },
+      "references": ["https://builder.aws.com/content/3LvcGZrAs5DvzXCo4dY4RYpY5Xp"],
+      "containment": [
+        {
+          "action": "Review the enumerating principal; deactivate if unexpected",
+          "why": "Enumeration by a long-term key that does not normally use Bedrock is a strong key-testing signal.",
+          "cli": "aws iam update-access-key --access-key-id <KEY_ID> --user-name <USER> --status Inactive",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "invocation_logging_tampering",
+      "title": "Model-invocation logging disabled",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Deleting or changing model-invocation logging hides prompts, responses, and invocation volume -- defense evasion that corresponds to GuardDuty DefenseEvasion:IAMUser/BedrockLoggingDisabled.",
+      "hunt": {
+        "actions": ["DeleteModelInvocationLoggingConfiguration", "PutModelInvocationLoggingConfiguration"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore model-invocation logging",
+          "why": "Re-enables capture of invocation activity the attacker blinded.",
+          "cli": "aws bedrock put-model-invocation-logging-configuration --logging-config file://known-good-logging.json",
+          "reversible": true,
+          "caution": "Restrict bedrock:PutModelInvocationLoggingConfiguration and DeleteModelInvocationLoggingConfiguration to a security role."
+        }
+      ]
+    },
+    {
+      "id": "model_access_enablement",
+      "title": "Foundation-model access enabled",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Requesting or accepting model-access agreements broadens which models a stolen credential can invoke, extending LLMjacking to more (and costlier) models.",
+      "hunt": {
+        "actions": ["CreateFoundationModelAgreement", "PutFoundationModelEntitlement", "PutUseCaseForModelAccess"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and revoke the model-access grant",
+          "why": "Removes access the attacker enabled to expand invocation targets.",
+          "cli": "aws bedrock delete-foundation-model-agreement --model-id <MODEL_ID>",
+          "reversible": true,
+          "caution": "Confirm the grant is not a legitimate onboarding before revoking."
+        }
+      ]
+    }
+  ]
+}

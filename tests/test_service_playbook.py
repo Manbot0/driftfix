@@ -126,6 +126,22 @@ def test_all_mode_requires_every_action():
     assert any(f["step"] == "combo" for f in both["findings"])
 
 
+def test_bedrock_llmjacking_fires_on_invoke_model():
+    bundle = _run("bedrock", [_event("InvokeModel", "bedrock.amazonaws.com")])
+    hit = _finding(bundle, "llmjacking_invocation")
+    assert hit and hit[0]["severity"] == "high"
+
+
+def test_cognito_admin_user_manipulation_fires():
+    bundle = _run("cognito", [_event("AdminCreateUser", "cognito-idp.amazonaws.com")])
+    assert _finding(bundle, "admin_user_manipulation")
+
+
+def test_ses_outbound_abuse_is_data_sourced_and_fires():
+    bundle = _run("ses", [_event("SendEmail", "ses.amazonaws.com")])
+    assert _finding(bundle, "outbound_email_abuse")
+
+
 def test_audit_trail_records_calls():
     bundle = _run("iam", [_event("CreateAccessKey", "iam.amazonaws.com")])
     ops = {(a["service"], a["operation"]) for a in bundle["actions"]}

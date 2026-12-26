@@ -158,6 +158,9 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `iam` | privilege escalation · backdoor credentials · trust/federation tampering · MFA weakening · password-policy weakening |
 | `s3` | bucket exposure · bulk exfiltration · ransomware tampering · encryption tampering · logging tampering |
 | `ec2` | IMDS weakening · security-group opening · resource hijacking · snapshot/AMI sharing · network backdoor · flow-log tampering |
+| `bedrock` | LLMjacking invocation · model enumeration · invocation-logging tampering · model-access enablement |
+| `cognito` | admin user manipulation · pool/app-client config tampering · rogue IdP injection · self-registration abuse |
+| `ses` | bulk outbound abuse · sending-identity verification · sending-controls tampering |
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/aws_ir_mcp/specs/SCHEMA.md). It's validated on load,

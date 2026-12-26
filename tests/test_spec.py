@@ -75,6 +75,13 @@ def test_load_unknown_service_raises():
 
 
 def test_core_specs_use_known_event_sources():
-    assert spec.load_spec("iam")["event_source"] == "iam.amazonaws.com"
-    assert spec.load_spec("s3")["event_source"] == "s3.amazonaws.com"
-    assert spec.load_spec("ec2")["event_source"] == "ec2.amazonaws.com"
+    expected = {
+        "iam": "iam.amazonaws.com",
+        "s3": "s3.amazonaws.com",
+        "ec2": "ec2.amazonaws.com",
+        "ses": "ses.amazonaws.com",
+        "cognito": "cognito-idp.amazonaws.com",
+        "bedrock": "bedrock.amazonaws.com",
+    }
+    for service, source in expected.items():
+        assert spec.load_spec(service)["event_source"] == source

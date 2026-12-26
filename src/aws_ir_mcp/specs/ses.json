@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "service": "ses",
+  "event_source": "ses.amazonaws.com",
+  "display_name": "Amazon SES",
+  "description": "Email-sending service. A classic target for compromised credentials: attackers verify identities and send spam/phishing on the account's reputation. Note: the send path (SendEmail etc.) is logged as CloudTrail DATA events, visible only when SES data-event logging is enabled; control-plane calls (identity verification, sending toggles) are management events.",
+  "scenarios": [
+    {
+      "id": "outbound_email_abuse",
+      "title": "Bulk / unexpected outbound email",
+      "kind": "common",
+      "severity": "high",
+      "log_source": "data",
+      "rationale": "Compromised credentials sending spam or phishing on the account's SES reputation. The behaviour is the send volume. Requires SES data-event logging to be visible.",
+      "hunt": {
+        "actions": [
+          "SendEmail", "SendRawEmail", "SendTemplatedEmail",
+          "SendBulkEmail", "SendBulkTemplatedEmail", "SendCustomVerificationEmail"
+        ],
+        "mode": "any"
+      },
+      "references": ["https://docs.aws.amazon.com/ses/latest/dg/logging-using-cloudtrail.html"],
+      "containment": [
+        {
+          "action": "Pause account-level sending",
+          "why": "Immediately stops all outbound mail while you investigate.",
+          "cli": "aws sesv2 put-account-sending-attributes --no-sending-enabled",
+          "reversible": true,
+          "caution": "Also deactivate the sending principal's access key; this halts legitimate mail too."
+        }
+      ]
+    },
+    {
+      "id": "identity_verification_abuse",
+      "title": "New sending identity verified",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Verifying new email/domain identities lets an attacker send as addresses they control, often ahead of a phishing campaign.",
+      "hunt": {
+        "actions": [
+          "VerifyEmailIdentity", "VerifyDomainIdentity", "VerifyDomainDkim",
+          "CreateEmailIdentity", "PutEmailIdentityMailFromAttributes"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized sending identity",
+          "why": "Removes the attacker's ability to send as that identity.",
+          "cli": "aws sesv2 delete-email-identity --email-identity <IDENTITY>",
+          "reversible": false,
+          "caution": "Confirm the identity is not legitimately in use first."
+        }
+      ]
+    },
+    {
+      "id": "sending_controls_tampering",
+      "title": "Sending controls / suppression tampering",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Toggling account sending, changing configuration-set sending options, or clearing the suppression list removes guardrails that would otherwise throttle or block abusive mail.",
+      "hunt": {
+        "actions": [
+          "UpdateAccountSendingEnabled", "PutAccountSendingAttributes",
+          "PutConfigurationSetSendingOptions", "UpdateConfigurationSetSendingEnabled",
+          "DeleteSuppressedDestination", "PutAccountDetails"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and restore sending controls",
+          "why": "Re-imposes the throttles/suppression the change removed.",
+          "cli": "aws sesv2 put-account-sending-attributes --sending-enabled",
+          "reversible": true,
+          "caution": "Only re-enable sending once the abusing credential is contained."
+        }
+      ]
+    }
+  ]
+}
