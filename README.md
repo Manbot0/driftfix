@@ -49,10 +49,16 @@ service-by-service:
    (global events land in us-east-1, the default region).
 4. **service_inventory** — which services are actually in use, derived from
    observed event sources rather than probing every API.
-5. **root_activity** — any use of the root identity (console login is high;
-   root making changes is critical).
+5. **root_activity** — root-identity use (console login high, root changes
+   critical), plus `sts:AssumeRoot` (critical) and failed root console logins
+   (high — a root password-spraying signal).
 6. **source_profile** — external source-IP footprint and recon signals.
-7. **anomaly_profile** — denied/unauthorized-call profile and top actors.
+7. **endpoint_anomaly** — calls from non-standard API endpoints (event sources
+   outside `<service>.amazonaws.com`).
+8. **anomaly_profile** — denied/unauthorized-call profile and top actors.
+
+> Detection references: Elastic Security Labs (AWS STS AssumeRoot) and Datadog
+> Security Labs (non-production endpoints; root password-spraying).
 
 ## Install
 

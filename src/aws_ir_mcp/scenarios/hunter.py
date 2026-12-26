@@ -9,12 +9,18 @@ what exists and what deviates. It works service-by-service:
                                          land in us-east-1)
     4. service_inventory - (derived)    which services are actually in use,
                                          from observed event sources
-    5. root_activity     - (derived)    any use of the root identity
+    5. root_activity     - (derived)    root identity use, sts:AssumeRoot, and
+                                         failed root console logins
     6. source_profile    - (derived)    source-IP footprint + recon signals
-    7. anomaly_profile   - (derived)    error/AccessDenied profile + top actors
+    7. endpoint_anomaly  - (derived)    calls from non-standard API endpoints
+    8. anomaly_profile   - (derived)    error/AccessDenied profile + top actors
 
-Steps 1-3 make the only live API calls; 4-7 analyse what was collected. The
+Steps 1-3 make the only live API calls; 4-8 analyse what was collected. The
 model picks this scenario; it never chooses the next API call.
+
+Detection references: Elastic Security Labs (AWS STS AssumeRoot) and Datadog
+Security Labs (non-production endpoints as an AWS attack surface; root
+password-spraying).
 """
 
 from __future__ import annotations
@@ -47,10 +53,17 @@ NOTABLE_EVENTS = {
     "StopLogging",
     "DeleteTrail",
     "AssumeRole",
+    "AssumeRoot",
 }
 
 # CloudTrail error codes that signal denied/unauthorized calls (recon signal).
 DENIED_CODES = {"AccessDenied", "Client.UnauthorizedOperation", "UnauthorizedOperation"}
+
+# Labels that mark a non-production AWS endpoint. A standard event source is
+# "<service>.amazonaws.com"; a non-production one may carry one of these as a
+# label (e.g. "gamma-starfruit.amazonaws.com"). Ref: Datadog Security Labs,
+# non-production endpoints as an AWS attack surface.
+NONPROD_MARKERS = {"gamma", "beta", "preprod", "integ", "preview", "alpha"}
 
 
 def _events(ctx: IncidentContext) -> list[ParsedEvent]:
@@ -178,12 +191,54 @@ def service_inventory(ctx: IncidentContext) -> None:
     )
 
 
+def _console_login_failed(ev: ParsedEvent) -> bool:
+    # CloudTrail records the outcome in responseElements.ConsoleLogin.
+    result = (ev.raw.get("responseElements") or {}).get("ConsoleLogin")
+    return ev.name == "ConsoleLogin" and result == "Failure"
+
+
 def root_activity(ctx: IncidentContext) -> None:
-    root_events = [ev for ev in _events(ctx) if ev.identity_type == "Root"]
+    events = _events(ctx)
+    root_events = [ev for ev in events if ev.identity_type == "Root"]
+    # sts:AssumeRoot is the member-account root-access path. The caller is an
+    # IAM user in the management account, so identity_type is NOT "Root" --
+    # detect it by event name (ref: Elastic Security Labs, AWS STS AssumeRoot).
+    assume_root = [ev for ev in events if ev.name == "AssumeRoot"]
+    failed_root_logins = [ev for ev in root_events if _console_login_failed(ev)]
+
+    if assume_root:
+        ctx.bundle.add_finding(
+            step="root_activity",
+            severity=Severity.CRITICAL,
+            title=f"sts:AssumeRoot used ({len(assume_root)} time(s))",
+            detail=(
+                "AssumeRoot grants root-equivalent access to a member account "
+                "from the management account. This is rarely legitimate and "
+                "should be investigated immediately."
+            ),
+            evidence=[{"events": [_ev(e) for e in assume_root]}],
+        )
+
+    if failed_root_logins:
+        ctx.bundle.add_finding(
+            step="root_activity",
+            severity=Severity.HIGH,
+            title=f"Failed root console login(s) ({len(failed_root_logins)})",
+            detail=(
+                "Failed sign-in attempts against the root user can indicate a "
+                "password-spraying or brute-force campaign targeting root."
+            ),
+            evidence=[{"events": [_ev(e) for e in failed_root_logins]}],
+        )
+
     if root_events:
         names = sorted({ev.name for ev in root_events})
-        # Any root use beyond a plain console login is especially notable.
-        non_login = [ev for ev in root_events if ev.name != "ConsoleLogin"]
+        # Any successful root use beyond a plain console login is especially
+        # notable (e.g. root creating its own login profile or keys).
+        non_login = [
+            ev for ev in root_events
+            if ev.name != "ConsoleLogin" and not ev.error_code
+        ]
         severity = Severity.CRITICAL if non_login else Severity.HIGH
         ctx.bundle.add_finding(
             step="root_activity",
@@ -195,12 +250,13 @@ def root_activity(ctx: IncidentContext) -> None:
             ),
             evidence=[{"events": [_ev(e) for e in root_events]}],
         )
-    else:
+    elif not assume_root and not failed_root_logins:
         ctx.bundle.add_finding(
             step="root_activity",
             severity=Severity.INFO,
             title="No root activity observed",
-            detail="No events attributed to the root identity in the window.",
+            detail="No root-identity, AssumeRoot, or failed-root-login events "
+            "in the window.",
         )
 
 
@@ -266,6 +322,53 @@ def anomaly_profile(ctx: IncidentContext) -> None:
     )
 
 
+def _is_nonstandard_source(src: str) -> bool:
+    """True if an event source is outside the standard <service>.amazonaws.com
+    shape or carries a non-production label (gamma/beta/preprod/...)."""
+    if not src.endswith(".amazonaws.com"):
+        return True
+    first_label = src.split(".")[0].lower()
+    return any(token in NONPROD_MARKERS for token in first_label.split("-"))
+
+
+def endpoint_anomaly(ctx: IncidentContext) -> None:
+    """Flag events from non-standard API endpoints.
+
+    Standard AWS event sources look like ``<service>.amazonaws.com``. Calls to
+    non-production endpoints (gamma/beta/preprod/preview) can surface as an
+    event source outside that shape (ref: Datadog Security Labs, non-production
+    endpoints as an AWS attack surface). Service-initiated calls (``invokedBy``
+    "AWS Internal") are excluded.
+
+    Caveat: many non-production endpoints do not log to CloudTrail at all, so a
+    clean result here is not proof those endpoints were never used.
+    """
+    odd: dict[str, int] = {}
+    for ev in _events(ctx):
+        src = ev.event_source
+        invoked_by = ev.raw.get("invokedBy")
+        if not src or invoked_by == "AWS Internal":
+            continue
+        if _is_nonstandard_source(src):
+            odd[src] = odd.get(src, 0) + 1
+
+    severity = Severity.MEDIUM if odd else Severity.INFO
+    ctx.bundle.add_finding(
+        step="endpoint_anomaly",
+        severity=severity,
+        title=f"{len(odd)} non-standard event source(s)",
+        detail=(
+            "Event sources outside the <service>.amazonaws.com shape were seen, "
+            "which can indicate use of non-production endpoints. Verify against "
+            "your account baseline."
+            if odd
+            else "All event sources match the standard <service>.amazonaws.com "
+            "shape. Note: some non-production endpoints do not log to CloudTrail."
+        ),
+        evidence=[{"non_standard_event_sources": sorted(odd.items())}],
+    )
+
+
 def build_playbook() -> list[Step]:
     return [
         Step("caller_identity", caller_identity),
@@ -274,6 +377,7 @@ def build_playbook() -> list[Step]:
         Step("service_inventory", service_inventory),
         Step("root_activity", root_activity),
         Step("source_profile", source_profile),
+        Step("endpoint_anomaly", endpoint_anomaly),
         Step("anomaly_profile", anomaly_profile),
     ]
 

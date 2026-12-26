@@ -12,7 +12,8 @@ from aws_ir_mcp.scenarios import hunter
 ACCOUNT = "123456789012"
 
 
-def _event(name, ip, ts, source, identity_type="IAMUser", username="alice", error=None):
+def _event(name, ip, ts, source, identity_type="IAMUser", username="alice",
+           error=None, login_result=None, invoked_by=None):
     inner = {
         "eventName": name,
         "eventTime": ts,
@@ -24,6 +25,10 @@ def _event(name, ip, ts, source, identity_type="IAMUser", username="alice", erro
     }
     if error:
         inner["errorCode"] = error
+    if login_result:
+        inner["responseElements"] = {"ConsoleLogin": login_result}
+    if invoked_by:
+        inner["invokedBy"] = invoked_by
     return {
         "EventId": f"evt-{name}-{ip}-{ts}",
         "EventName": name,
@@ -160,5 +165,52 @@ def test_audit_trail_and_order():
         "service_inventory",
         "root_activity",
         "source_profile",
+        "endpoint_anomaly",
         "anomaly_profile",
     ]
+
+
+def test_assume_root_is_critical():
+    events = [
+        _event("AssumeRoot", "198.51.100.5", "2026-12-21T00:00:00+00:00",
+               "sts.amazonaws.com", identity_type="IAMUser", username="mgmt-admin"),
+    ]
+    bundle = _run(events).to_dict()
+    root = [f for f in bundle["findings"] if f["step"] == "root_activity"]
+    assert any(f["severity"] == "critical" and "AssumeRoot" in f["title"] for f in root)
+    assert bundle["highest_severity"] == "critical"
+
+
+def test_failed_root_login_is_high():
+    events = [
+        _event("ConsoleLogin", "198.51.100.5", "2026-12-21T00:00:00+00:00",
+               "signin.amazonaws.com", identity_type="Root", username="root",
+               login_result="Failure"),
+    ]
+    bundle = _run(events).to_dict()
+    root = [f for f in bundle["findings"] if f["step"] == "root_activity"]
+    assert any(f["severity"] == "high" and "Failed root" in f["title"] for f in root)
+
+
+def test_non_standard_event_source_flagged():
+    events = [
+        _event("ListChannels", "198.51.100.5", "2026-12-21T00:00:00+00:00",
+               "gamma-starfruit.amazonaws.com"),
+        # AWS-internal calls must NOT be flagged even with an odd source.
+        _event("DescribeVpcs", "AWS Internal", "2026-12-21T00:01:00+00:00",
+               "ec2.amazonaws.com", invoked_by="AWS Internal"),
+    ]
+    bundle = _run(events).to_dict()
+    ep = next(f for f in bundle["findings"] if f["step"] == "endpoint_anomaly")
+    assert ep["severity"] == "medium"
+    sources = dict(ep["evidence"][0]["non_standard_event_sources"])
+    assert "gamma-starfruit.amazonaws.com" in sources
+
+
+def test_standard_event_sources_not_flagged():
+    events = [
+        _event("DescribeInstances", "203.0.113.10", "2026-12-20T10:00:00+00:00", "ec2.amazonaws.com"),
+    ]
+    bundle = _run(events).to_dict()
+    ep = next(f for f in bundle["findings"] if f["step"] == "endpoint_anomaly")
+    assert ep["severity"] == "info"
