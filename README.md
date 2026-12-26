@@ -38,8 +38,21 @@ attack chain:
 
 Returns a structured evidence bundle with per-finding severity.
 
-> More scenarios are on the roadmap, including a `hunter` account-baseline that
-> enumerates services in use and profiles activity to surface deviations.
+### `baseline_account` (the "hunter")
+
+Baselines an account from scratch when you have no specific lead, working
+service-by-service:
+
+1. **caller_identity** (STS) — who/what are we running as?
+2. **account_posture** (IAM) — root MFA, root access keys, entity counts.
+3. **collect_activity** (CloudTrail) — recent management-event history
+   (global events land in us-east-1, the default region).
+4. **service_inventory** — which services are actually in use, derived from
+   observed event sources rather than probing every API.
+5. **root_activity** — any use of the root identity (console login is high;
+   root making changes is critical).
+6. **source_profile** — external source-IP footprint and recon signals.
+7. **anomaly_profile** — denied/unauthorized-call profile and top actors.
 
 ## Install
 

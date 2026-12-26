@@ -10,9 +10,11 @@ chain.
 
 | Action | Scenario | Purpose |
 | --- | --- | --- |
-| `cloudtrail:LookupEvents` | compromised_credential | Read the last 90 days of management events for a key. |
+| `cloudtrail:LookupEvents` | compromised_credential, hunter | Read the last 90 days of management events (for a key, or account-wide). |
 | `iam:GetAccessKeyLastUsed` | compromised_credential | Identify the key's owner and last use. |
 | `iam:ListAccessKeys` | compromised_credential | Detect attacker-created sibling keys. |
+| `sts:GetCallerIdentity` | hunter | Establish which account/principal the server operates as. |
+| `iam:GetAccountSummary` | hunter | Read account-wide posture (root MFA, root access keys, counts). |
 
 All actions are read-only. The server additionally enforces read-only at the
 API layer (see `readonly_guard.py`), so even a broader policy could not be used
@@ -27,6 +29,5 @@ resource-level permissions.
 
 ## Roadmap
 
-Additional scenarios (e.g. the `hunter` account-baseline) will require more read
-actions. As each lands, its exact permissions are added here so the policy
+As each new scenario lands, its exact permissions are added here so the policy
 always reflects precisely what the server uses -- least privilege, documented.

@@ -10,6 +10,16 @@
         "iam:ListAccessKeys"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "HunterAccountBaselineReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "sts:GetCallerIdentity",
+        "iam:GetAccountSummary",
+        "cloudtrail:LookupEvents"
+      ],
+      "Resource": "*"
     }
   ]
 }

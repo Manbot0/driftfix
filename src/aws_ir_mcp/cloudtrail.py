@@ -32,6 +32,8 @@ class ParsedEvent:
     user_agent: str | None
     aws_region: str | None
     error_code: str | None
+    event_source: str | None = None  # e.g. "ec2.amazonaws.com"
+    identity_type: str | None = None  # e.g. "Root", "IAMUser", "AssumedRole"
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -49,15 +51,18 @@ def parse_event(event: dict[str, Any]) -> ParsedEvent:
         inner = json.loads(event.get("CloudTrailEvent", "{}"))
     except (ValueError, TypeError):
         inner = {}
+    identity = inner.get("userIdentity", {}) if isinstance(inner, dict) else {}
     return ParsedEvent(
         event_id=event.get("EventId", ""),
         name=event.get("EventName") or inner.get("eventName", ""),
         time=_iso(event.get("EventTime") or inner.get("eventTime")),
-        username=event.get("Username") or inner.get("userIdentity", {}).get("userName"),
+        username=event.get("Username") or identity.get("userName"),
         source_ip=inner.get("sourceIPAddress"),
         user_agent=inner.get("userAgent"),
         aws_region=inner.get("awsRegion"),
         error_code=inner.get("errorCode"),
+        event_source=event.get("EventSource") or inner.get("eventSource"),
+        identity_type=identity.get("type"),
         raw=inner,
     )
 

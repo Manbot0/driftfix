@@ -14,7 +14,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from .aws_client import GuardedSession
-from .scenarios import compromised_credential
+from .scenarios import compromised_credential, hunter
 
 mcp = MCPServer("aws-ir-mcp")
 
@@ -45,6 +45,37 @@ def investigate_compromised_credential(
     """
     session = GuardedSession(region=region, profile=profile)
     bundle = compromised_credential.run(session, access_key_id, lookback_days, region)
+    return bundle.to_dict()
+
+
+@mcp.tool()
+def baseline_account(
+    lookback_days: int = 14,
+    region: str | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Baseline an AWS account from scratch (the "hunter" scenario, read-only).
+
+    Runs a fixed, service-by-service playbook: establish the operating identity
+    (STS), read account-wide IAM posture, pull recent CloudTrail history, then
+    derive a service inventory, root-usage check, source-IP footprint, and an
+    error/anomaly profile. Useful when you have no specific lead and need to
+    understand what an account does and what deviates.
+
+    Args:
+        lookback_days: How far back to baseline CloudTrail (max 90 days).
+        region: AWS region for the clients. Global-service events (IAM, STS,
+            root console sign-in) are recorded in us-east-1, which is the
+            default when unset.
+        profile: Optional named AWS profile to use for credentials.
+
+    Returns:
+        A structured evidence bundle: findings (with severity), a timeline of
+        notable events, the audit trail of AWS calls made, and any errors.
+    """
+    effective_region = region or hunter.DEFAULT_REGION
+    session = GuardedSession(region=effective_region, profile=profile)
+    bundle = hunter.run(session, lookback_days, effective_region)
     return bundle.to_dict()
 
 
