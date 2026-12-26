@@ -200,6 +200,12 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `agentcore` | agent-runtime/gateway backdoor (PassRole code exec) · *invocation abuse (data)* |
 | `bedrockmantle` | *LLMjacking via the Mantle endpoint (data; missed by `bedrock.amazonaws.com` detections)* |
 
+> **Where this is heading:** [`ARCHITECTURE.md`](ARCHITECTURE.md) lays out the
+> target design — three focused MCP servers (this CloudTrail management-event
+> engine, a data-event/CloudWatch query-backend, and a deterministic
+> GuardDuty-style detection layer) behind one thin orchestrator that correlates
+> their findings into a single incident timeline.
+
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/aws_ir_mcp/specs/SCHEMA.md). It's validated on load,
 and the test suite checks every shipped spec against the schema.
