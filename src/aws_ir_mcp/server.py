@@ -14,7 +14,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from .aws_client import GuardedSession
-from .scenarios import compromised_credential, foothold, hunter
+from .scenarios import compromised_credential, foothold, hunter, imds
 
 mcp = MCPServer("aws-ir-mcp")
 
@@ -112,6 +112,40 @@ def detect_foothold(
     effective_region = region or foothold.DEFAULT_REGION
     session = GuardedSession(region=effective_region, profile=profile)
     bundle = foothold.run(session, lookback_days, effective_region)
+    return bundle.to_dict()
+
+
+@mcp.tool()
+def investigate_imds_exposure(
+    lookback_days: int = 14,
+    region: str | None = None,
+    regions: list[str] | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Investigate IMDS exposure and instance-credential theft (read-only).
+
+    Runs a fixed, multi-region playbook: find instances that allow IMDSv1
+    (HttpTokens=optional) or a metadata hop limit >= 2 (reachable by containers
+    / SSRF), then correlate CloudTrail against EC2 to flag instance-role
+    credentials used from an IP that is not the owning instance's, plus
+    unauthenticated (anonymous) recon. Targets the surface abused by recent
+    AI/agentic campaigns.
+
+    Args:
+        lookback_days: How far back to search CloudTrail (max 90 days).
+        region: Home region for global calls and region enumeration. Defaults
+            to us-east-1 when unset.
+        regions: Explicit regions to sweep; when omitted, enabled regions are
+            enumerated automatically.
+        profile: Optional named AWS profile to use for credentials.
+
+    Returns:
+        A structured evidence bundle: findings (with severity), a timeline, the
+        audit trail of AWS calls made, and any errors.
+    """
+    effective_region = region or "us-east-1"
+    session = GuardedSession(region=effective_region, profile=profile)
+    bundle = imds.run(session, lookback_days, effective_region, regions)
     return bundle.to_dict()
 
 

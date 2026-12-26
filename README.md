@@ -80,6 +80,28 @@ the us-east-1 global event stream:
 > Detection reference: Datadog Security Labs, "Tales from the cloud trenches:
 > the attacker doth persist too much."
 
+### `investigate_imds_exposure`
+
+Investigates instance-metadata (IMDS) exposure and theft of EC2 instance-role
+credentials — the surface abused by recent AI/agentic campaigns. Multi-region,
+deterministic (hard conditions, no scoring):
+
+1. **caller_identity** (STS) — operating account/principal.
+2. **imds_posture** (EC2 `DescribeInstances`) — instances allowing IMDSv1
+   (`HttpTokens=optional`) or a metadata hop limit ≥ 2 (reachable by
+   containers / SSRF even under IMDSv2).
+3. **collect_activity** (CloudTrail) — management-event history.
+4. **instance_credential_use** — an EC2 instance-role session carries the
+   instance ID as its session name, so each call's source IP is compared
+   against that instance's own IPs (from `DescribeInstances`); credentials
+   used from a non-instance IP are flagged (NAT-egress caveat noted).
+5. **anonymous_access** — unauthenticated (anonymous) requests, a recon
+   pattern seen before any credential is used.
+
+> Sourcing: IMDS posture rules from the AWS EC2 metadata-options docs; the
+> off-box-credential and anonymous-recon signals from the ARTEX writeup's
+> hunting guidance (the ARTEX article itself contains no IMDS specifics).
+
 ## Install
 
 ```bash

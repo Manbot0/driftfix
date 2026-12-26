@@ -15,7 +15,8 @@ chain.
 | `iam:ListAccessKeys` | compromised_credential | Detect attacker-created sibling keys. |
 | `sts:GetCallerIdentity` | hunter, foothold | Establish which account/principal the server operates as. |
 | `iam:GetAccountSummary` | hunter | Read account-wide posture (root MFA, root access keys, counts). |
-| `ec2:DescribeRegions` | hunter | Enumerate enabled regions to sweep CloudTrail multi-region. |
+| `ec2:DescribeRegions` | hunter, imds | Enumerate enabled regions to sweep multi-region. |
+| `ec2:DescribeInstances` | imds | Read instance metadata options (IMDSv1/hop limit) and instance IPs. |
 
 The `foothold` scenario reads entirely from CloudTrail plus `GetCallerIdentity`,
 so it needs no permissions beyond those above.

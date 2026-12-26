@@ -18,7 +18,8 @@
         "sts:GetCallerIdentity",
         "iam:GetAccountSummary",
         "cloudtrail:LookupEvents",
-        "ec2:DescribeRegions"
+        "ec2:DescribeRegions",
+        "ec2:DescribeInstances"
       ],
       "Resource": "*"
     }
