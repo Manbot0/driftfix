@@ -32,9 +32,15 @@ class IncidentContext:
         self.params = params
         self.cache: dict[str, Any] = {}
 
-    def client(self, service: str):
-        """Return a guarded, read-only AWS client for ``service``."""
-        return self.session.client(service)
+    def client(self, service: str, region: str | None = None):
+        """Return a guarded, read-only AWS client for ``service``.
+
+        ``region`` targets a specific region (used for multi-region sweeps);
+        when omitted the session default is used.
+        """
+        if region is None:
+            return self.session.client(service)
+        return self.session.client(service, region=region)
 
     def record_call(
         self, service: str, operation: str, parameters: dict[str, Any], purpose: str

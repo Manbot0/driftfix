@@ -64,22 +64,32 @@ class FakeCloudTrail:
         return {"Events": self._events}
 
 
+class FakeEC2:
+    def __init__(self, regions):
+        self._regions = regions
+
+    def describe_regions(self, **kwargs):
+        return {"Regions": [{"RegionName": r, "OptInStatus": "opted-in"} for r in self._regions]}
+
+
 class FakeSession:
     def __init__(self, clients):
         self._clients = clients
 
-    def client(self, service):
+    def client(self, service, region=None):
         return self._clients[service]
 
 
-def _run(events, summary=None):
+def _run(events, summary=None, regions=("us-east-1",)):
     summary = summary if summary is not None else {"AccountMFAEnabled": 1, "AccountAccessKeysPresent": 0}
     session = FakeSession({
         "sts": FakeSTS(),
         "iam": FakeIAM(summary),
         "cloudtrail": FakeCloudTrail(events),
+        "ec2": FakeEC2(["us-east-1", "eu-west-1"]),
     })
-    return hunter.run(session, lookback_days=14)
+    # Pass regions explicitly so most tests skip region enumeration.
+    return hunter.run(session, lookback_days=14, regions=list(regions))
 
 
 def test_clean_account_baseline_is_informational():
@@ -214,3 +224,23 @@ def test_standard_event_sources_not_flagged():
     bundle = _run(events).to_dict()
     ep = next(f for f in bundle["findings"] if f["step"] == "endpoint_anomaly")
     assert ep["severity"] == "info"
+
+
+def test_regions_enumerated_when_not_specified():
+    # regions=None triggers ec2:DescribeRegions and a per-region CloudTrail sweep.
+    session = FakeSession({
+        "sts": FakeSTS(),
+        "iam": FakeIAM({"AccountMFAEnabled": 1, "AccountAccessKeysPresent": 0}),
+        "cloudtrail": FakeCloudTrail([
+            _event("DescribeInstances", "203.0.113.10", "2026-12-20T10:00:00+00:00", "ec2.amazonaws.com"),
+        ]),
+        "ec2": FakeEC2(["us-east-1", "eu-west-1", "ap-south-1"]),
+    })
+    bundle = hunter.run(session, lookback_days=14).to_dict()
+    ops = [(a["service"], a["operation"]) for a in bundle["actions"]]
+    assert ("ec2", "DescribeRegions") in ops
+    # One LookupEvents call per enumerated region.
+    lookups = [a for a in bundle["actions"] if a["operation"] == "LookupEvents"]
+    assert len(lookups) == 3
+    coll = next(f for f in bundle["findings"] if f["step"] == "collect_activity")
+    assert coll["evidence"][0]["regions"] == ["us-east-1", "eu-west-1", "ap-south-1"]

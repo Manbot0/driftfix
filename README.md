@@ -45,8 +45,9 @@ service-by-service:
 
 1. **caller_identity** (STS) — who/what are we running as?
 2. **account_posture** (IAM) — root MFA, root access keys, entity counts.
-3. **collect_activity** (CloudTrail) — recent management-event history
-   (global events land in us-east-1, the default region).
+3. **collect_activity** (EC2 + CloudTrail) — enumerate the account's enabled
+   regions (`ec2:DescribeRegions`), then sweep CloudTrail across all of them so
+   a region pivot isn't missed (global events land in us-east-1).
 4. **service_inventory** — which services are actually in use, derived from
    observed event sources rather than probing every API.
 5. **root_activity** — root-identity use (console login high, root changes

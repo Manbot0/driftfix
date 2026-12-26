@@ -52,21 +52,26 @@ def investigate_compromised_credential(
 def baseline_account(
     lookback_days: int = 14,
     region: str | None = None,
+    regions: list[str] | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Baseline an AWS account from scratch (the "hunter" scenario, read-only).
 
     Runs a fixed, service-by-service playbook: establish the operating identity
-    (STS), read account-wide IAM posture, pull recent CloudTrail history, then
-    derive a service inventory, root-usage check, source-IP footprint, and an
-    error/anomaly profile. Useful when you have no specific lead and need to
-    understand what an account does and what deviates.
+    (STS), read account-wide IAM posture, sweep CloudTrail across every enabled
+    region, then derive a service inventory, root-usage check, source-IP
+    footprint, non-standard-endpoint check, and an error/anomaly profile.
+    Useful when you have no specific lead and need to understand what an account
+    does and what deviates.
 
     Args:
         lookback_days: How far back to baseline CloudTrail (max 90 days).
-        region: AWS region for the clients. Global-service events (IAM, STS,
-            root console sign-in) are recorded in us-east-1, which is the
-            default when unset.
+        region: Home region for global-service and ec2:DescribeRegions calls.
+            Global events (IAM, STS, root console sign-in) are recorded in
+            us-east-1, the default when unset.
+        regions: Explicit list of regions to sweep. When omitted, the account's
+            enabled regions are enumerated automatically (threat actors pivot
+            across regions, so the sweep is multi-region by default).
         profile: Optional named AWS profile to use for credentials.
 
     Returns:
@@ -75,7 +80,7 @@ def baseline_account(
     """
     effective_region = region or hunter.DEFAULT_REGION
     session = GuardedSession(region=effective_region, profile=profile)
-    bundle = hunter.run(session, lookback_days, effective_region)
+    bundle = hunter.run(session, lookback_days, effective_region, regions)
     return bundle.to_dict()
 
 

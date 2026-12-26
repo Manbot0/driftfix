@@ -30,10 +30,16 @@ class GuardedSession:
         self._region = region
         self._clients: dict[str, Any] = {}
 
-    def client(self, service: str):
-        key = f"{service}:{self._region or ''}"
+    def client(self, service: str, region: str | None = None):
+        """Return a guarded client for ``service``.
+
+        ``region`` overrides the session default, so callers can reach a
+        specific region (e.g. to sweep CloudTrail across every enabled region).
+        """
+        effective = region or self._region
+        key = f"{service}:{effective or ''}"
         if key not in self._clients:
-            client = self._session.client(service, region_name=self._region)
+            client = self._session.client(service, region_name=effective)
             register_read_only_guard(client)
             self._clients[key] = client
         return self._clients[key]

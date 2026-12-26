@@ -17,7 +17,8 @@
       "Action": [
         "sts:GetCallerIdentity",
         "iam:GetAccountSummary",
-        "cloudtrail:LookupEvents"
+        "cloudtrail:LookupEvents",
+        "ec2:DescribeRegions"
       ],
       "Resource": "*"
     }

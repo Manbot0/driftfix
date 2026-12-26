@@ -34,6 +34,7 @@ class ParsedEvent:
     error_code: str | None
     event_source: str | None = None  # e.g. "ec2.amazonaws.com"
     identity_type: str | None = None  # e.g. "Root", "IAMUser", "AssumedRole"
+    query_region: str | None = None  # region whose trail returned this event
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -102,3 +103,61 @@ def lookup_events(
             break
 
     return parsed
+
+
+def resolve_regions(ctx: Any) -> list[str]:
+    """Return the regions to investigate.
+
+    If the caller passed ``regions`` in params, use those. Otherwise enumerate
+    the account's enabled regions via ``ec2:DescribeRegions`` -- threat actors
+    pivot across regions, and CloudTrail ``LookupEvents`` is per-region, so a
+    single-region search misses activity elsewhere.
+    """
+    requested = ctx.params.get("regions")
+    if requested:
+        return list(requested)
+    ec2 = ctx.client("ec2")
+    ctx.record_call(
+        "ec2",
+        "DescribeRegions",
+        {"AllRegions": False},
+        "Enumerate enabled regions so the search covers multi-region pivots.",
+    )
+    resp = ec2.describe_regions(AllRegions=False)
+    regions = []
+    for r in resp.get("Regions", []):
+        name = r.get("RegionName")
+        # Skip regions the account has not opted into, when that is reported.
+        if name and r.get("OptInStatus") != "not-opted-in":
+            regions.append(name)
+    return regions
+
+
+def collect_management_events(
+    ctx: Any,
+    *,
+    lookback_days: int,
+    regions: list[str],
+    attributes: list[dict[str, str]] | None = None,
+    budget: int = MAX_EVENTS,
+) -> list[ParsedEvent]:
+    """Sweep ``LookupEvents`` across ``regions`` up to a shared event budget.
+
+    Each region's call is logged to the audit trail, and each returned event is
+    tagged with the region whose trail produced it.
+    """
+    collected: list[ParsedEvent] = []
+    for region in regions:
+        if len(collected) >= budget:
+            break
+        ct = ctx.client("cloudtrail", region=region)
+        ctx.record_call(
+            "cloudtrail",
+            "LookupEvents",
+            {"region": region, "lookback_days": lookback_days, "attributes": attributes},
+            f"Collect management events in {region}.",
+        )
+        for ev in lookup_events(ct, lookback_days=lookback_days, attributes=attributes):
+            ev.query_region = region
+            collected.append(ev)
+    return collected[:budget]

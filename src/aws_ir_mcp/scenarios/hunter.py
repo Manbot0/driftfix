@@ -5,8 +5,9 @@ what exists and what deviates. It works service-by-service:
 
     1. caller_identity   - (STS)        who/what are we running as?
     2. account_posture   - (IAM)        account-wide security posture
-    3. collect_activity  - (CloudTrail) management-event history (global events
-                                         land in us-east-1)
+    3. collect_activity  - (EC2+CloudTrail) enumerate enabled regions, then
+                                         sweep management-event history across
+                                         them (global events land in us-east-1)
     4. service_inventory - (derived)    which services are actually in use,
                                          from observed event sources
     5. root_activity     - (derived)    root identity use, sts:AssumeRoot, and
@@ -28,7 +29,11 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from ..cloudtrail import ParsedEvent, lookup_events
+from ..cloudtrail import (
+    ParsedEvent,
+    collect_management_events,
+    resolve_regions,
+)
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
 
@@ -134,16 +139,10 @@ def account_posture(ctx: IncidentContext) -> None:
 
 
 def collect_activity(ctx: IncidentContext) -> None:
-    ct = ctx.client("cloudtrail")
     lookback = ctx.params["lookback_days"]
-    ctx.record_call(
-        "cloudtrail",
-        "LookupEvents",
-        {"lookback_days": lookback, "region": ctx.params.get("region")},
-        "Collect the account's recent management-event history to baseline "
-        "activity.",
-    )
-    events = lookup_events(ct, lookback_days=lookback)
+    regions = resolve_regions(ctx)
+    ctx.cache["regions"] = regions
+    events = collect_management_events(ctx, lookback_days=lookback, regions=regions)
     ctx.cache["events"] = events
 
     for ev in events:
@@ -165,11 +164,11 @@ def collect_activity(ctx: IncidentContext) -> None:
         severity=Severity.INFO,
         title="Activity collected",
         detail=(
-            f"Collected {len(events)} management events over the last "
-            f"{lookback} day(s) (bounded sample). Notable events pinned to the "
-            f"timeline."
+            f"Collected {len(events)} management events across {len(regions)} "
+            f"region(s) over the last {lookback} day(s) (bounded sample). "
+            f"Notable events pinned to the timeline."
         ),
-        evidence=[{"event_count": len(events)}],
+        evidence=[{"event_count": len(events), "regions": regions}],
     )
 
 
@@ -386,8 +385,13 @@ def run(
     session: Any,
     lookback_days: int = 14,
     region: str | None = None,
+    regions: list[str] | None = None,
 ) -> EvidenceBundle:
-    params = {"lookback_days": lookback_days, "region": region or DEFAULT_REGION}
+    params = {
+        "lookback_days": lookback_days,
+        "region": region or DEFAULT_REGION,
+        "regions": regions,
+    }
     return run_playbook(SCENARIO, build_playbook(), session, params)
 
 
