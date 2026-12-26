@@ -60,6 +60,25 @@ service-by-service:
 > Detection references: Elastic Security Labs (AWS STS AssumeRoot) and Datadog
 > Security Labs (non-production endpoints; root password-spraying).
 
+### `detect_foothold`
+
+Detects how an attacker is maintaining access on the account, IAM-focused, over
+the us-east-1 global event stream:
+
+1. **caller_identity** (STS) — operating account/principal.
+2. **collect_activity** (CloudTrail) — management-event history.
+3. **new_principals** — new IAM users/roles created.
+4. **credential_implants** — new access keys / login profiles (console access).
+5. **privilege_grants** — policy attachments (AdministratorAccess → critical).
+6. **trust_and_federation** — role trust-policy edits, `GetFederationToken`.
+7. **lambda_backdoor** — IAM writes driven from Lambda (`exec-env/AWS_Lambda`).
+8. **identity_center** — SSO config changes / MFA weakening.
+9. **control_tampering** — CloudTrail (`StopLogging`/`DeleteTrail`) and
+   Organizations trusted-access tampering.
+
+> Detection reference: Datadog Security Labs, "Tales from the cloud trenches:
+> the attacker doth persist too much."
+
 ## Install
 
 ```bash

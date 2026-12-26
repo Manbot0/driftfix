@@ -14,7 +14,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from .aws_client import GuardedSession
-from .scenarios import compromised_credential, hunter
+from .scenarios import compromised_credential, foothold, hunter
 
 mcp = MCPServer("aws-ir-mcp")
 
@@ -76,6 +76,37 @@ def baseline_account(
     effective_region = region or hunter.DEFAULT_REGION
     session = GuardedSession(region=effective_region, profile=profile)
     bundle = hunter.run(session, lookback_days, effective_region)
+    return bundle.to_dict()
+
+
+@mcp.tool()
+def detect_foothold(
+    lookback_days: int = 14,
+    region: str | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Detect how an attacker is maintaining a foothold on the account (read-only).
+
+    Runs a fixed, IAM-focused playbook over CloudTrail: new IAM principals, new
+    access keys / login profiles, admin-policy grants, role trust-policy edits
+    and federation tokens, IAM writes driven from Lambda, Identity Center (SSO)
+    config / MFA weakening, and tampering with CloudTrail or Organizations
+    trusted access. Use it to find standing access an attacker has set up.
+
+    Args:
+        lookback_days: How far back to search CloudTrail (max 90 days).
+        region: AWS region for the clients. Global-service events (IAM, STS,
+            Organizations, Identity Center) are recorded in us-east-1, which is
+            the default when unset.
+        profile: Optional named AWS profile to use for credentials.
+
+    Returns:
+        A structured evidence bundle: findings (with severity), a timeline of
+        foothold actions, the audit trail of AWS calls made, and any errors.
+    """
+    effective_region = region or foothold.DEFAULT_REGION
+    session = GuardedSession(region=effective_region, profile=profile)
+    bundle = foothold.run(session, lookback_days, effective_region)
     return bundle.to_dict()
 
 

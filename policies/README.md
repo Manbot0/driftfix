@@ -10,11 +10,14 @@ chain.
 
 | Action | Scenario | Purpose |
 | --- | --- | --- |
-| `cloudtrail:LookupEvents` | compromised_credential, hunter | Read the last 90 days of management events (for a key, or account-wide). |
+| `cloudtrail:LookupEvents` | compromised_credential, hunter, foothold | Read the last 90 days of management events (for a key, or account-wide). |
 | `iam:GetAccessKeyLastUsed` | compromised_credential | Identify the key's owner and last use. |
 | `iam:ListAccessKeys` | compromised_credential | Detect attacker-created sibling keys. |
-| `sts:GetCallerIdentity` | hunter | Establish which account/principal the server operates as. |
+| `sts:GetCallerIdentity` | hunter, foothold | Establish which account/principal the server operates as. |
 | `iam:GetAccountSummary` | hunter | Read account-wide posture (root MFA, root access keys, counts). |
+
+The `foothold` scenario reads entirely from CloudTrail plus `GetCallerIdentity`,
+so it needs no permissions beyond those above.
 
 All actions are read-only. The server additionally enforces read-only at the
 API layer (see `readonly_guard.py`), so even a broader policy could not be used
