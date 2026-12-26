@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from aws_ir_mcp import spec
+from deadreckon import spec
 
 
 def test_all_shipped_specs_validate():

@@ -7,8 +7,8 @@ network, credentials, or boto3 dependency.
 import json
 from datetime import datetime, timezone
 
-from aws_ir_mcp.evidence import Severity
-from aws_ir_mcp.scenarios import compromised_credential as cc
+from deadreckon.evidence import Severity
+from deadreckon.scenarios import compromised_credential as cc
 
 KEY = "AKIAEXAMPLE1234567"
 USER = "deploy-bot"

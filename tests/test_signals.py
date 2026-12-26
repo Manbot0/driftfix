@@ -2,7 +2,7 @@
 
 import pytest
 
-from aws_ir_mcp import signals
+from deadreckon import signals
 
 
 @pytest.mark.parametrize("name", [

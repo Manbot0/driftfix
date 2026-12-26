@@ -6,8 +6,8 @@ Hermetic: fake STS/IAM/CloudTrail clients, no network or credentials.
 import json
 from datetime import datetime, timezone
 
-from aws_ir_mcp.evidence import Severity
-from aws_ir_mcp.scenarios import hunter
+from deadreckon.evidence import Severity
+from deadreckon.scenarios import hunter
 
 ACCOUNT = "123456789012"
 

@@ -1,6 +1,6 @@
 """Tests for the containment operator (advisory, deterministic, no AWS calls)."""
 
-from aws_ir_mcp import containment
+from deadreckon import containment
 
 
 def _bundle(scenario, findings, subject=None):

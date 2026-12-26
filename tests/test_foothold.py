@@ -3,7 +3,7 @@
 import json
 from datetime import datetime, timezone
 
-from aws_ir_mcp.scenarios import foothold
+from deadreckon.scenarios import foothold
 
 ACCOUNT = "123456789012"
 

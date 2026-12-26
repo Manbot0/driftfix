@@ -38,7 +38,7 @@ widest-possible IAM policy on every call.
                  ┌──────────────────────── │ ───────────────────────┐
                  ▼                          ▼                         ▼
    ┌───────────────────────┐  ┌───────────────────────┐  ┌────────────────────────┐
-   │  aws-ir-mcp (this repo)│  │  data-event / CW       │  │  make-shift GuardDuty   │
+   │  deadreckon (this repo)│  │  data-event / CW       │  │  make-shift GuardDuty   │
    │  CloudTrail MANAGEMENT  │  │  query-backend         │  │  detection layer        │
    │  events via LookupEvents│  │  (planned)             │  │  (planned)              │
    ├───────────────────────┤  ├───────────────────────┤  ├────────────────────────┤
@@ -53,7 +53,7 @@ widest-possible IAM policy on every call.
    └───────────────────────┘  └───────────────────────┘  └────────────────────────┘
 ```
 
-### 1. `aws-ir-mcp` — CloudTrail management-event engine (this repo, live)
+### 1. `deadreckon` — CloudTrail management-event engine (this repo, live)
 
 - **Collection:** CloudTrail `LookupEvents` (90-day, multi-region sweep).
 - **Hard limit:** `LookupEvents` returns **management events only**. Data events

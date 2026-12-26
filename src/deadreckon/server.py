@@ -17,7 +17,7 @@ from . import containment, coverage, spec
 from .aws_client import GuardedSession
 from .scenarios import compromised_credential, foothold, hunter, imds, service_playbook
 
-mcp = MCPServer("aws-ir-mcp")
+mcp = MCPServer("deadreckon")
 
 
 @mcp.tool()

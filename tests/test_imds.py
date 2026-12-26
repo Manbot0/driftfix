@@ -3,7 +3,7 @@
 import json
 from datetime import datetime
 
-from aws_ir_mcp.scenarios import imds
+from deadreckon.scenarios import imds
 
 ACCOUNT = "123456789012"
 

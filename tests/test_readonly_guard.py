@@ -2,7 +2,7 @@
 
 import pytest
 
-from aws_ir_mcp.readonly_guard import (
+from deadreckon.readonly_guard import (
     ReadOnlyViolation,
     _before_call,
     is_read_only,

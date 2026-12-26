@@ -1,4 +1,4 @@
-# 🛰️ aws-ir-mcp
+# 🛰️ deadreckon
 
 > A **read-only, scenario-driven** [Model Context Protocol](https://modelcontextprotocol.io)
 > server for AWS incident response.
@@ -135,7 +135,7 @@ surface abused by recent AI/agentic campaigns. Multi-region, deterministic
 ## 📚 Service-playbook library
 
 A growing, **spec-driven** library: one JSON file per AWS service in
-[`src/aws_ir_mcp/specs/`](src/aws_ir_mcp/specs/), describing the behavioural
+[`src/deadreckon/specs/`](src/deadreckon/specs/), describing the behavioural
 scenarios to hunt, the API-action family that defines each, and the containment
 steps. The engine (`run_service_playbook`) is generic — it collects CloudTrail
 multi-region, filters to the service's event source, and fires each scenario
@@ -207,7 +207,7 @@ the engine says so when nothing matches, rather than implying all-clear.
 > their findings into a single incident timeline.
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
-following [`SCHEMA.md`](src/aws_ir_mcp/specs/SCHEMA.md). It's validated on load,
+following [`SCHEMA.md`](src/deadreckon/specs/SCHEMA.md). It's validated on load,
 and the test suite checks every shipped spec against the schema.
 
 ---
@@ -274,7 +274,7 @@ pip install -e .
 ## ▶️ Run
 
 ```bash
-aws-ir-mcp
+deadreckon
 ```
 
 The server speaks MCP over stdio. Example client config:
@@ -283,7 +283,7 @@ The server speaks MCP over stdio. Example client config:
 {
   "mcpServers": {
     "aws-ir": {
-      "command": "aws-ir-mcp",
+      "command": "deadreckon",
       "env": { "AWS_PROFILE": "ir-readonly", "AWS_REGION": "us-east-1" }
     }
   }
@@ -304,7 +304,7 @@ Tests are **hermetic** — no AWS credentials or network required.
 ## 🗂️ Repository layout
 
 ```
-src/aws_ir_mcp/
+src/deadreckon/
 ├── server.py            # MCP tools (thin wrappers over scenarios)
 ├── readonly_guard.py    # the read-only enforcement core
 ├── aws_client.py        # guarded boto3 session

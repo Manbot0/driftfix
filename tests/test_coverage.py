@@ -1,6 +1,6 @@
 """Tests for logging-coverage discovery and covered/blind derivation. Hermetic."""
 
-from aws_ir_mcp import coverage, spec
+from deadreckon import coverage, spec
 
 ACCOUNT = "123456789012"
 

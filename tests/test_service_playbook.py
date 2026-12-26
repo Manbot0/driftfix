@@ -3,10 +3,10 @@
 import json
 from datetime import datetime
 
-from aws_ir_mcp import containment
-from aws_ir_mcp.evidence import EvidenceBundle, Severity
-from aws_ir_mcp.runner import IncidentContext
-from aws_ir_mcp.scenarios import service_playbook
+from deadreckon import containment
+from deadreckon.evidence import EvidenceBundle, Severity
+from deadreckon.runner import IncidentContext
+from deadreckon.scenarios import service_playbook
 
 ACCOUNT = "123456789012"
 
