@@ -1,0 +1,133 @@
+"""Tests for the generic, spec-driven service playbook. Hermetic."""
+
+import json
+from datetime import datetime
+
+from aws_ir_mcp import containment
+from aws_ir_mcp.evidence import EvidenceBundle, Severity
+from aws_ir_mcp.runner import IncidentContext
+from aws_ir_mcp.scenarios import service_playbook
+
+ACCOUNT = "123456789012"
+
+
+def _event(name, source, ts="2026-12-20T10:00:00+00:00", ip="203.0.113.9", itype="IAMUser"):
+    inner = {
+        "eventName": name, "eventSource": source, "eventTime": ts,
+        "sourceIPAddress": ip, "userIdentity": {"type": itype},
+    }
+    return {
+        "EventId": f"evt-{name}", "EventName": name, "EventSource": source,
+        "EventTime": datetime.fromisoformat(ts), "CloudTrailEvent": json.dumps(inner),
+    }
+
+
+class FakeSTS:
+    def get_caller_identity(self):
+        return {"Account": ACCOUNT, "Arn": f"arn:aws:iam::{ACCOUNT}:user/ir", "UserId": "AIDA"}
+
+
+class FakeCloudTrail:
+    def __init__(self, events):
+        self._events = events
+
+    def lookup_events(self, **kwargs):
+        return {"Events": self._events}
+
+
+class FakeSession:
+    def __init__(self, events):
+        self._c = {"sts": FakeSTS(), "cloudtrail": FakeCloudTrail(events)}
+
+    def client(self, service, region=None):
+        return self._c[service]
+
+
+def _run(service, events):
+    return service_playbook.run(
+        FakeSession(events), service, lookback_days=14, regions=["us-east-1"]
+    ).to_dict()
+
+
+def _finding(bundle, step):
+    return [f for f in bundle["findings"] if f["step"] == step]
+
+
+def test_iam_privilege_escalation_fires():
+    bundle = _run("iam", [_event("AttachUserPolicy", "iam.amazonaws.com")])
+    hit = _finding(bundle, "privilege_escalation")
+    assert hit and hit[0]["severity"] == "high"
+    assert bundle["highest_severity"] == "high"
+
+
+def test_event_source_filter_excludes_other_services():
+    # An EC2 event must not fire an IAM scenario even if names overlapped.
+    bundle = _run("iam", [_event("RunInstances", "ec2.amazonaws.com")])
+    assert _finding(bundle, "evaluate")  # the "nothing fired" info finding
+    assert all(f["severity"] == "info" for f in bundle["findings"])
+
+
+def test_fired_finding_carries_inline_containment():
+    bundle = _run("ec2", [_event("ModifyInstanceMetadataOptions", "ec2.amazonaws.com")])
+    hit = _finding(bundle, "imds_weakening")[0]
+    blocks = [b for b in hit["evidence"] if "containment" in b]
+    assert blocks and blocks[0]["containment"][0]["cli"].startswith("aws ec2 modify-instance-metadata-options")
+
+
+def test_recommend_containment_consumes_spec_findings():
+    bundle = _run("ec2", [_event("ModifyInstanceMetadataOptions", "ec2.amazonaws.com")])
+    rec = containment.recommend(bundle)
+    assert rec["recommendation_count"] >= 1
+    steps = [r["step"] for r in rec["recommendations"]]
+    assert "imds_weakening" in steps
+
+
+def test_no_matches_reports_data_event_caveat_for_s3():
+    bundle = _run("s3", [])  # no events at all
+    info = _finding(bundle, "evaluate")[0]
+    assert info["severity"] == "info"
+    assert "data-event logging" in info["detail"]
+
+
+def test_all_mode_requires_every_action():
+    # Drive evaluate() directly with a synthetic 'all'-mode spec.
+    spec = {
+        "service": "x", "event_source": "x.amazonaws.com",
+        "display_name": "X", "description": "d",
+        "scenarios": [{
+            "id": "combo", "title": "Combo", "kind": "anomaly", "severity": "high",
+            "rationale": "needs both",
+            "hunt": {"actions": ["A", "B"], "mode": "all"},
+            "containment": [{"action": "x", "why": "y", "cli": "z", "reversible": True}],
+        }],
+    }
+
+    def run_eval(events):
+        bundle = EvidenceBundle(scenario="service_playbook:x", subject={})
+        ctx = IncidentContext(session=None, bundle=bundle, params={"spec": spec})
+        ctx.cache["events"] = events
+        service_playbook.evaluate(ctx)
+        return bundle.to_dict()
+
+    only_a = run_eval([service_playbook.ParsedEvent(
+        event_id="1", name="A", time="", username=None, source_ip=None,
+        user_agent=None, aws_region=None, error_code=None,
+        event_source="x.amazonaws.com")])
+    assert all(f["severity"] == "info" for f in only_a["findings"])
+
+    both = run_eval([
+        service_playbook.ParsedEvent(event_id="1", name="A", time="", username=None,
+            source_ip=None, user_agent=None, aws_region=None, error_code=None,
+            event_source="x.amazonaws.com"),
+        service_playbook.ParsedEvent(event_id="2", name="B", time="", username=None,
+            source_ip=None, user_agent=None, aws_region=None, error_code=None,
+            event_source="x.amazonaws.com"),
+    ])
+    assert any(f["step"] == "combo" for f in both["findings"])
+
+
+def test_audit_trail_records_calls():
+    bundle = _run("iam", [_event("CreateAccessKey", "iam.amazonaws.com")])
+    ops = {(a["service"], a["operation"]) for a in bundle["actions"]}
+    assert ("sts", "GetCallerIdentity") in ops
+    assert ("cloudtrail", "LookupEvents") in ops

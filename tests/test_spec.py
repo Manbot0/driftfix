@@ -1,0 +1,66 @@
+"""Tests for the service-playbook spec loader and validator."""
+
+import copy
+
+import pytest
+
+from aws_ir_mcp import spec
+
+
+def test_all_shipped_specs_validate():
+    specs = spec.load_all_specs()
+    assert {"iam", "s3", "ec2"}.issubset(specs.keys())
+
+
+def test_available_services_includes_core():
+    services = spec.available_services()
+    assert "iam" in services and "s3" in services and "ec2" in services
+
+
+def test_filename_stem_must_match_service():
+    s = spec.load_spec("iam")
+    bad = copy.deepcopy(s)
+    bad["service"] = "notiam"
+    problems = spec.validate_spec(bad, stem="iam")
+    assert any("filename stem" in p for p in problems)
+
+
+def test_missing_containment_is_invalid():
+    s = copy.deepcopy(spec.load_spec("s3"))
+    s["scenarios"][0]["containment"] = []
+    assert any("containment" in p for p in spec.validate_spec(s, stem="s3"))
+
+
+def test_bad_severity_is_invalid():
+    s = copy.deepcopy(spec.load_spec("ec2"))
+    s["scenarios"][0]["severity"] = "catastrophic"
+    assert any("severity" in p for p in spec.validate_spec(s, stem="ec2"))
+
+
+def test_duplicate_scenario_id_is_invalid():
+    s = copy.deepcopy(spec.load_spec("iam"))
+    s["scenarios"][1]["id"] = s["scenarios"][0]["id"]
+    assert any("duplicate id" in p for p in spec.validate_spec(s, stem="iam"))
+
+
+def test_empty_hunt_actions_is_invalid():
+    s = copy.deepcopy(spec.load_spec("iam"))
+    s["scenarios"][0]["hunt"]["actions"] = []
+    assert any("hunt.actions" in p for p in spec.validate_spec(s, stem="iam"))
+
+
+def test_reversible_must_be_boolean():
+    s = copy.deepcopy(spec.load_spec("s3"))
+    s["scenarios"][0]["containment"][0]["reversible"] = "yes"
+    assert any("reversible" in p for p in spec.validate_spec(s, stem="s3"))
+
+
+def test_load_unknown_service_raises():
+    with pytest.raises(FileNotFoundError):
+        spec.load_spec("does-not-exist")
+
+
+def test_core_specs_use_known_event_sources():
+    assert spec.load_spec("iam")["event_source"] == "iam.amazonaws.com"
+    assert spec.load_spec("s3")["event_source"] == "s3.amazonaws.com"
+    assert spec.load_spec("ec2")["event_source"] == "ec2.amazonaws.com"

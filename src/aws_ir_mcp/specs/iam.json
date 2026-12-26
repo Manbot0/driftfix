@@ -1,0 +1,136 @@
+{
+  "service": "iam",
+  "event_source": "iam.amazonaws.com",
+  "display_name": "AWS Identity and Access Management",
+  "description": "Identity, credential, and policy changes -- the control plane attackers manipulate to escalate privilege and keep access.",
+  "scenarios": [
+    {
+      "id": "privilege_escalation",
+      "title": "Privilege escalation via policy change",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Attaching managed policies, writing inline policies, publishing and defaulting a new policy version, or adding a principal to a group all grant standing privilege. The behaviour is the grant, independent of which policy or principal.",
+      "hunt": {
+        "actions": [
+          "AttachUserPolicy", "AttachRolePolicy", "AttachGroupPolicy",
+          "PutUserPolicy", "PutRolePolicy", "PutGroupPolicy",
+          "CreatePolicyVersion", "SetDefaultPolicyVersion",
+          "AddUserToGroup"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Detach the granted managed policy",
+          "why": "Removes the standing privilege that was attached.",
+          "cli": "aws iam detach-user-policy --user-name <USER> --policy-arn <POLICY_ARN>",
+          "reversible": true
+        },
+        {
+          "action": "Remove the inline policy",
+          "why": "Inline policies grant privilege directly on the principal.",
+          "cli": "aws iam delete-user-policy --user-name <USER> --policy-name <POLICY_NAME>",
+          "reversible": false,
+          "caution": "Capture the policy document first (get-user-policy) for evidence."
+        }
+      ]
+    },
+    {
+      "id": "backdoor_credentials",
+      "title": "Backdoor credential creation",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "New access keys, console login profiles, or users give the attacker independent access that survives rotating the original credential.",
+      "hunt": {
+        "actions": [
+          "CreateAccessKey", "CreateLoginProfile", "UpdateLoginProfile",
+          "CreateUser", "CreateServiceSpecificCredential"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Deactivate the new access key",
+          "why": "Stops the key without destroying evidence (reversible).",
+          "cli": "aws iam update-access-key --access-key-id <NEW_KEY_ID> --user-name <USER> --status Inactive",
+          "reversible": true
+        },
+        {
+          "action": "Neutralise the created principal",
+          "why": "Deny-all preserves the user for forensics while removing access.",
+          "cli": "aws iam attach-user-policy --user-name <CREATED_USER> --policy-arn arn:aws:iam::aws:policy/AWSDenyAll",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "trust_tampering",
+      "title": "Role trust / federation tampering",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "Editing a role's trust policy or adding a SAML/OIDC identity provider lets an external principal assume roles -- a durable, low-noise backdoor.",
+      "hunt": {
+        "actions": [
+          "UpdateAssumeRolePolicy",
+          "CreateSAMLProvider", "UpdateSAMLProvider",
+          "CreateOpenIDConnectProvider", "UpdateOpenIDConnectProviderThumbprint",
+          "AddClientIDToOpenIDConnectProvider"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revert the role trust policy",
+          "why": "Restores the known-good set of principals allowed to assume the role.",
+          "cli": "aws iam update-assume-role-policy --role-name <ROLE> --policy-document file://known-good-trust.json",
+          "reversible": true,
+          "caution": "Save the current trust policy first for evidence."
+        },
+        {
+          "action": "Remove the attacker identity provider",
+          "why": "Cuts off federated assumption via a rogue IdP.",
+          "cli": "aws iam delete-saml-provider --saml-provider-arn <PROVIDER_ARN>",
+          "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "mfa_tampering",
+      "title": "MFA weakening",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Deactivating or deleting MFA devices removes a key authentication control and often precedes or follows account takeover.",
+      "hunt": {
+        "actions": ["DeactivateMFADevice", "DeleteVirtualMFADevice"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enrol MFA for the affected principal",
+          "why": "Restores the authentication control the attacker removed.",
+          "cli": "# IAM console or: aws iam enable-mfa-device --user-name <USER> --serial-number <MFA_ARN> --authentication-code1 <C1> --authentication-code2 <C2>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "password_policy_weakening",
+      "title": "Account password policy weakened",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Loosening or deleting the account password policy lowers the bar for credential attacks across every IAM user.",
+      "hunt": {
+        "actions": ["UpdateAccountPasswordPolicy", "DeleteAccountPasswordPolicy"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore a strong password policy",
+          "why": "Re-imposes length/complexity/rotation requirements.",
+          "cli": "aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --require-lowercase-characters --max-password-age 90",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

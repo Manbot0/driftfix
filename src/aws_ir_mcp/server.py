@@ -13,9 +13,9 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from . import containment
+from . import containment, spec
 from .aws_client import GuardedSession
-from .scenarios import compromised_credential, foothold, hunter, imds
+from .scenarios import compromised_credential, foothold, hunter, imds, service_playbook
 
 mcp = MCPServer("aws-ir-mcp")
 
@@ -170,6 +170,61 @@ def recommend_containment(evidence: dict[str, Any]) -> dict[str, Any]:
         recommendations keyed to the findings, each with ordered actions.
     """
     return containment.recommend(evidence)
+
+
+@mcp.tool()
+def list_service_playbooks() -> dict[str, Any]:
+    """List the AWS services that have a per-service playbook spec.
+
+    Each service has a spec of behavioural scenarios (common abuses,
+    hypothetical abuses, and anomalies), the API-action family to hunt for
+    each, and containment steps. Use run_service_playbook to run one.
+
+    Returns:
+        A dict with the available service keys and, per service, its scenario
+        count and titles.
+    """
+    catalog: dict[str, Any] = {}
+    for service in spec.available_services():
+        s = spec.load_spec(service)
+        catalog[service] = {
+            "display_name": s["display_name"],
+            "event_source": s["event_source"],
+            "scenarios": [sc["title"] for sc in s["scenarios"]],
+        }
+    return {"services": spec.available_services(), "catalog": catalog}
+
+
+@mcp.tool()
+def run_service_playbook(
+    service: str,
+    lookback_days: int = 14,
+    region: str | None = None,
+    regions: list[str] | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Run one service's behavioural playbook against CloudTrail (read-only).
+
+    Collects management events multi-region, filters to the service's event
+    source, and fires each scenario whose behavioural API-action family appears.
+    Deterministic. Each fired finding carries its containment inline, so passing
+    the result to recommend_containment yields remediation guidance.
+
+    Args:
+        service: Service key from list_service_playbooks (e.g. "iam", "s3", "ec2").
+        lookback_days: How far back to search CloudTrail (max 90 days).
+        region: Home region for global calls / region enumeration (default us-east-1).
+        regions: Explicit regions to sweep; omitted enumerates enabled regions.
+        profile: Optional named AWS profile to use for credentials.
+
+    Returns:
+        A structured evidence bundle (findings with severity, timeline, audit
+        trail, errors).
+    """
+    effective_region = region or "us-east-1"
+    session = GuardedSession(region=effective_region, profile=profile)
+    bundle = service_playbook.run(session, service, lookback_days, effective_region, regions)
+    return bundle.to_dict()
 
 
 def main() -> None:

@@ -1,30 +1,61 @@
-# aws-ir-mcp
+# 🛰️ aws-ir-mcp
 
-A read-only, scenario-driven [Model Context Protocol](https://modelcontextprotocol.io)
-server for AWS incident response.
+> A **read-only, scenario-driven** [Model Context Protocol](https://modelcontextprotocol.io)
+> server for AWS incident response.
+
+![AWS: read-only](https://img.shields.io/badge/AWS-read--only-brightgreen)
+![Playbooks: deterministic](https://img.shields.io/badge/playbooks-deterministic-blue)
+![Detection: behavioural](https://img.shields.io/badge/detection-behavioural-orange)
+![Tests: 131 passing](https://img.shields.io/badge/tests-131%20passing-success)
+![Protocol: MCP](https://img.shields.io/badge/protocol-MCP-6E56CF)
 
 The agent picks a **scenario**, not a sequence of API calls. Each scenario is a
-deterministic playbook of ordered, read-only steps, so every investigation is
+deterministic playbook of ordered, read-only steps — so every investigation is
 reproducible, cheap on the model, and safe to point at a live account.
 
-## Design principles
+---
 
-- **Strictly read-only.** Every AWS client is wrapped by a guard
-  (`readonly_guard.py`) that refuses any operation whose name is not a
-  read-only verb (Describe/Get/List/Lookup/...). Enforcement is at the botocore
-  layer, so it covers paginators and waiters too and fires before any request
-  leaves the machine. Mutating an account is impossible by construction.
-- **Deterministic over free-form.** The model chooses a scenario; the API call
+## ✨ Design principles
+
+- 🔒 **Strictly read-only.** Every AWS client is wrapped by a guard
+  (`readonly_guard.py`) that refuses any operation whose name is not a read-only
+  verb (Describe / Get / List / Lookup / …). Enforcement sits at the botocore
+  layer, so it covers paginators and waiters too and fires *before* any request
+  leaves the machine. Mutating an account is **impossible by construction**.
+- 🎯 **Deterministic over free-form.** The model chooses a scenario; the API-call
   sequence is fixed in code. Less token burn, fewer wrong turns, reproducible
   evidence.
-- **Transparent.** Every run returns an audit trail of each AWS call made, its
-  parameters, and why -- alongside findings and a merged timeline.
-- **Flexible auth.** Uses the standard boto3 credential chain: static access
-  keys, a named profile, environment variables, or an assumed role.
+- 🧾 **Transparent.** Every run returns an audit trail of each AWS call made, its
+  parameters, and *why* — alongside findings and a merged timeline.
+- 🧬 **Behavioural, not IOC-driven.** Detections match on families of AWS API
+  actions, which stay stable across campaigns — never on IP addresses or user
+  agents, which come and go.
+- 🔑 **Flexible auth.** Standard boto3 credential chain: static keys, a named
+  profile, environment variables, or an assumed role.
 
-## Scenarios
+---
 
-### `investigate_compromised_credential`
+## 🧰 Tools at a glance
+
+| Tool | What it does |
+|---|---|
+| 🪪 `investigate_compromised_credential` | Walk the attack chain for a suspected-leaked access key. |
+| 🧭 `baseline_account` | Baseline an account from scratch (the "hunter"), multi-region. |
+| 🦶 `detect_foothold` | Find how an attacker is maintaining access (IAM-focused). |
+| 🔧 `investigate_imds_exposure` | IMDS exposure + instance-role credential theft. |
+| 📚 `list_service_playbooks` | List the services that have a per-service playbook. |
+| ▶️ `run_service_playbook` | Run one service's behavioural playbook against CloudTrail. |
+| 🛡️ `recommend_containment` | Turn any findings into advisory containment steps + CLI. |
+
+The first four are **hand-built scenarios** (bespoke, multi-step logic). The
+service playbooks are a **spec-driven library** (one data file per service).
+`recommend_containment` works on the output of any of them.
+
+---
+
+## 🔍 Scenario tools
+
+### 🪪 `investigate_compromised_credential`
 
 Given a suspected-leaked access key, walks the canonical leaked-credential
 attack chain:
@@ -36,40 +67,36 @@ attack chain:
 5. **privilege_escalation** — policy attachments and permission grants.
 6. **lateral_movement** — AssumeRole / federation / session-token use.
 
-Returns a structured evidence bundle with per-finding severity.
-
-### `baseline_account` (the "hunter")
+### 🧭 `baseline_account` (the "hunter")
 
 Baselines an account from scratch when you have no specific lead, working
 service-by-service:
 
 1. **caller_identity** (STS) — who/what are we running as?
 2. **account_posture** (IAM) — root MFA, root access keys, entity counts.
-3. **collect_activity** (EC2 + CloudTrail) — enumerate the account's enabled
-   regions (`ec2:DescribeRegions`), then sweep CloudTrail across all of them so
-   a region pivot isn't missed (global events land in us-east-1).
+3. **collect_activity** (EC2 + CloudTrail) — enumerate enabled regions
+   (`ec2:DescribeRegions`), then sweep CloudTrail across all of them so a region
+   pivot isn't missed (global events land in us-east-1).
 4. **service_inventory** — which services are actually in use, derived from
    observed event sources rather than probing every API.
-5. **root_activity** — root-identity use (console login high, root changes
-   critical), plus `sts:AssumeRoot` (critical) and failed root console logins
-   (high — a root password-spraying signal).
+5. **root_activity** — root use (console login high, root changes critical),
+   plus `sts:AssumeRoot` (critical) and failed root console logins (high).
 6. **source_profile** — external source-IP footprint and recon signals.
-7. **endpoint_anomaly** — calls from non-standard API endpoints (event sources
-   outside `<service>.amazonaws.com`).
+7. **endpoint_anomaly** — calls from non-standard API endpoints.
 8. **anomaly_profile** — denied/unauthorized-call profile and top actors.
 
-> Detection references: Elastic Security Labs (AWS STS AssumeRoot) and Datadog
-> Security Labs (non-production endpoints; root password-spraying).
+> 📎 References: Elastic Security Labs (AWS STS AssumeRoot) and Datadog Security
+> Labs (non-production endpoints; root password-spraying).
 
-### `detect_foothold`
+### 🦶 `detect_foothold`
 
-Detects how an attacker is maintaining access on the account, IAM-focused, over
-the us-east-1 global event stream:
+Detects how an attacker is maintaining access, IAM-focused, over the us-east-1
+global event stream:
 
 1. **caller_identity** (STS) — operating account/principal.
 2. **collect_activity** (CloudTrail) — management-event history.
 3. **new_principals** — new IAM users/roles created.
-4. **credential_implants** — new access keys / login profiles (console access).
+4. **credential_implants** — new access keys / login profiles.
 5. **privilege_grants** — policy attachments (AdministratorAccess → critical).
 6. **trust_and_federation** — role trust-policy edits, `GetFederationToken`.
 7. **lambda_backdoor** — IAM writes driven from Lambda (`exec-env/AWS_Lambda`).
@@ -77,55 +104,97 @@ the us-east-1 global event stream:
 9. **control_tampering** — CloudTrail (`StopLogging`/`DeleteTrail`) and
    Organizations trusted-access tampering.
 
-> Detection reference: Datadog Security Labs, "Tales from the cloud trenches:
-> the attacker doth persist too much."
+> 📎 Reference: Datadog Security Labs, "Tales from the cloud trenches: the
+> attacker doth persist too much."
 
-### `investigate_imds_exposure`
+### 🔧 `investigate_imds_exposure`
 
-Investigates instance-metadata (IMDS) exposure and theft of EC2 instance-role
-credentials — the surface abused by recent AI/agentic campaigns. Multi-region,
-deterministic (hard conditions, no scoring):
+Investigates IMDS exposure and theft of EC2 instance-role credentials — the
+surface abused by recent AI/agentic campaigns. Multi-region, deterministic
+(hard conditions, no scoring):
 
 1. **caller_identity** (STS) — operating account/principal.
 2. **imds_posture** (EC2 `DescribeInstances`) — instances allowing IMDSv1
-   (`HttpTokens=optional`) or a metadata hop limit ≥ 2 (reachable by
-   containers / SSRF even under IMDSv2).
+   (`HttpTokens=optional`) or a hop limit ≥ 2 (reachable by containers / SSRF
+   even under IMDSv2).
 3. **collect_activity** (CloudTrail) — management-event history.
 4. **instance_credential_use** — an EC2 instance-role session carries the
-   instance ID as its session name, so each call's source IP is compared
-   against that instance's own IPs (from `DescribeInstances`); credentials
-   used from a non-instance IP are flagged (NAT-egress caveat noted).
-5. **anonymous_access** — unauthenticated (anonymous) requests, a recon
-   pattern seen before any credential is used.
+   instance ID as its session name, so each call's source IP is compared against
+   that instance's own IPs; credentials used from a non-instance IP are flagged
+   (NAT-egress caveat noted).
+5. **anonymous_access** — unauthenticated (anonymous) requests, a recon pattern
+   seen before any credential is used.
 
-> Sourcing: IMDS posture rules from the AWS EC2 metadata-options docs; the
+> 📎 Sourcing: IMDS posture rules from the AWS EC2 metadata-options docs; the
 > off-box-credential and anonymous-recon signals from the ARTEX writeup's
 > hunting guidance (the ARTEX article itself contains no IMDS specifics).
 
-### `recommend_containment`
+---
 
-Turns the evidence bundle from any scenario above into recommended containment
+## 📚 Service-playbook library
+
+A growing, **spec-driven** library: one JSON file per AWS service in
+[`src/aws_ir_mcp/specs/`](src/aws_ir_mcp/specs/), describing the behavioural
+scenarios to hunt, the API-action family that defines each, and the containment
+steps. The engine (`run_service_playbook`) is generic — it collects CloudTrail
+multi-region, filters to the service's event source, and fires each scenario
+whose action family appears. Same events in → same findings out.
+
+Each scenario is one of three kinds:
+
+- 🟥 **common** — real-world abuses seen in the wild.
+- 🟨 **hypothetical** — plausible abuses of the service's API surface.
+- 🟦 **anomaly** — defense-evasion / tampering signals.
+
+Fired findings carry their containment **inline**, so piping the result straight
+into `recommend_containment` yields remediation guidance. Scenarios marked
+`log_source: data` (e.g. S3 object-level reads) need data-event logging enabled;
+the engine says so when nothing matches, rather than implying all-clear.
+
+**Covered today** (more to come):
+
+| Service | Scenarios |
+|---|---|
+| `iam` | privilege escalation · backdoor credentials · trust/federation tampering · MFA weakening · password-policy weakening |
+| `s3` | bucket exposure · bulk exfiltration · ransomware tampering · encryption tampering · logging tampering |
+| `ec2` | IMDS weakening · security-group opening · resource hijacking · snapshot/AMI sharing · network backdoor · flow-log tampering |
+
+**Adding a service** is just data: drop `<service>.json` in the specs directory
+following [`SCHEMA.md`](src/aws_ir_mcp/specs/SCHEMA.md). It's validated on load,
+and the test suite checks every shipped spec against the schema.
+
+---
+
+## 🛡️ Containment operator — `recommend_containment`
+
+Turns the evidence bundle from **any** tool above into recommended containment
 steps — **advisory only**. It makes no AWS calls and executes nothing; the
 server never mutates an account. For each non-info finding it emits an ordered
-set of actions with the exact AWS CLI a responder would run, whether the action
-is reversible, and a caution where one applies. The mapping is deterministic (a
-fixed registry keyed on scenario + finding), and recommendations prefer the
-least-destructive effective option (e.g. deactivate a key rather than delete
-it) and preserve evidence. Known identifiers (access key, instance, account)
-are filled into the CLI; unknown ones are left as explicit `<PLACEHOLDER>`s.
+set of actions, each with:
 
-## Install
+- the exact **AWS CLI** a responder would run,
+- whether the action is **reversible**, and
+- a **caution** where one applies.
+
+The mapping is deterministic, and recommendations prefer the least-destructive
+effective option (e.g. deactivate a key rather than delete it) and preserve
+evidence. Known identifiers (access key, instance, account) are filled into the
+CLI; unknown ones are left as explicit `<PLACEHOLDER>`s.
+
+---
+
+## 🔑 AWS permissions
+
+Attach the least-privilege policy in [`policies/`](policies/README.md). Every
+permission is read-only and documented per scenario.
+
+## 📦 Install
 
 ```bash
 pip install -e .
 ```
 
-## AWS permissions
-
-Attach the least-privilege policy in [`policies/`](policies/README.md). All
-permissions are read-only and documented per scenario.
-
-## Run
+## ▶️ Run
 
 ```bash
 aws-ir-mcp
@@ -144,11 +213,32 @@ The server speaks MCP over stdio. Example client config:
 }
 ```
 
-## Development
+## 🧪 Development
 
 ```bash
 pip install -e ".[dev]"
 pytest
 ```
 
-Tests are hermetic — no AWS credentials or network required.
+Tests are **hermetic** — no AWS credentials or network required.
+
+---
+
+## 🗂️ Repository layout
+
+```
+src/aws_ir_mcp/
+├── server.py            # MCP tools (thin wrappers over scenarios)
+├── readonly_guard.py    # the read-only enforcement core
+├── aws_client.py        # guarded boto3 session
+├── runner.py            # deterministic playbook runner
+├── cloudtrail.py        # LookupEvents, region sweep, event parsing
+├── signals.py           # shared behavioural API-action matchers
+├── evidence.py          # findings / timeline / audit-trail bundle
+├── containment.py       # advisory containment operator
+├── spec.py              # service-playbook spec loader + validator
+├── scenarios/           # hand-built scenarios + the generic playbook runner
+└── specs/               # per-service playbook data (+ SCHEMA.md)
+policies/                # least-privilege IAM policy + docs
+tests/                   # hermetic, fake-client tests
+```

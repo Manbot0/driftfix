@@ -1,0 +1,126 @@
+{
+  "service": "s3",
+  "event_source": "s3.amazonaws.com",
+  "display_name": "Amazon S3",
+  "description": "Object storage -- the target for data exposure, exfiltration, and ransomware, and a common home for public-access misconfiguration.",
+  "scenarios": [
+    {
+      "id": "bucket_exposure",
+      "title": "Bucket made public",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Changing a bucket policy or ACL, or removing a public-access block, is how buckets become internet-readable. The behaviour is the exposure change, independent of which bucket.",
+      "hunt": {
+        "actions": [
+          "PutBucketPolicy", "PutBucketAcl",
+          "DeletePublicAccessBlock", "DeleteAccountPublicAccessBlock",
+          "PutBucketPublicAccessBlock", "PutAccountPublicAccessBlock"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable the bucket public-access block",
+          "why": "Blocks public ACLs and policies regardless of the current policy.",
+          "cli": "aws s3api put-public-access-block --bucket <BUCKET> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+          "reversible": true
+        },
+        {
+          "action": "Revert the bucket policy",
+          "why": "Removes an attacker-written policy granting public or cross-account read.",
+          "cli": "aws s3api delete-bucket-policy --bucket <BUCKET>",
+          "reversible": false,
+          "caution": "Capture the current policy first (get-bucket-policy) for evidence."
+        }
+      ]
+    },
+    {
+      "id": "data_exfiltration",
+      "title": "Bulk object read / exfiltration",
+      "kind": "common",
+      "severity": "high",
+      "log_source": "data",
+      "rationale": "Large-scale GetObject / listing / Select activity is the signature of staging data for exfiltration. Requires S3 data-event logging to be visible.",
+      "hunt": {
+        "actions": ["GetObject", "ListObjects", "ListObjectsV2", "SelectObjectContent"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revoke the reading principal's access and rotate its credentials",
+          "why": "Stops further reads by the principal pulling the data.",
+          "cli": "aws iam update-access-key --access-key-id <KEY_ID> --user-name <USER> --status Inactive",
+          "reversible": true,
+          "caution": "For an assumed role, revoke older sessions via a token-issue-time deny policy."
+        }
+      ]
+    },
+    {
+      "id": "ransomware_tampering",
+      "title": "Ransomware-style data destruction",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "Suspending versioning, deleting buckets/objects, or setting expiring lifecycle rules removes the ability to recover data -- the setup for extortion.",
+      "hunt": {
+        "actions": [
+          "PutBucketVersioning", "DeleteBucket", "DeleteObjects",
+          "PutBucketLifecycle", "PutBucketLifecycleConfiguration"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable versioning and (if set) MFA delete",
+          "why": "Restores the ability to recover overwritten or deleted objects.",
+          "cli": "aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration Status=Enabled",
+          "reversible": true
+        },
+        {
+          "action": "Remove the destructive lifecycle rule",
+          "why": "Stops scheduled expiration of objects/versions.",
+          "cli": "aws s3api delete-bucket-lifecycle --bucket <BUCKET>",
+          "reversible": false,
+          "caution": "Save the current lifecycle config first for evidence."
+        }
+      ]
+    },
+    {
+      "id": "encryption_tampering",
+      "title": "Default encryption changed",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Changing a bucket's default encryption to an attacker-controlled KMS key (or removing it) supports ransomware and data-access control by the attacker.",
+      "hunt": {
+        "actions": ["PutBucketEncryption", "DeleteBucketEncryption"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore organization-managed default encryption",
+          "why": "Re-imposes encryption under a key you control.",
+          "cli": "aws s3api put-bucket-encryption --bucket <BUCKET> --server-side-encryption-configuration '{\"Rules\":[{\"ApplyServerSideEncryptionByDefault\":{\"SSEAlgorithm\":\"aws:kms\",\"KMSMasterKeyID\":\"<YOUR_KMS_KEY>\"}}]}'",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "logging_tampering",
+      "title": "S3 logging / replication tampering",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Disabling bucket access logging or altering replication is defense evasion -- it blinds detection or redirects copies of objects.",
+      "hunt": {
+        "actions": ["PutBucketLogging", "PutBucketReplication", "DeleteBucketReplication"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable bucket access logging",
+          "why": "Restores the detective control the attacker disabled.",
+          "cli": "aws s3api put-bucket-logging --bucket <BUCKET> --bucket-logging-status file://known-good-logging.json",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

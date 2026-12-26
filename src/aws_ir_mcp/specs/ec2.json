@@ -1,0 +1,140 @@
+{
+  "service": "ec2",
+  "event_source": "ec2.amazonaws.com",
+  "display_name": "Amazon EC2",
+  "description": "Compute and networking -- abused for credential theft via IMDS, resource hijacking, data exfiltration through shared snapshots/AMIs, and network backdoors.",
+  "scenarios": [
+    {
+      "id": "imds_weakening",
+      "title": "Instance metadata (IMDS) weakened",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Setting HttpTokens back to optional (IMDSv1) or raising the hop limit re-opens the SSRF path to instance-role credentials. The behaviour is the metadata-options change, independent of instance.",
+      "hunt": {
+        "actions": ["ModifyInstanceMetadataOptions", "ModifyInstanceMetadataDefaults"],
+        "mode": "any"
+      },
+      "references": ["https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-options.html"],
+      "containment": [
+        {
+          "action": "Require IMDSv2 and set hop limit to 1",
+          "why": "Closes the IMDSv1 / SSRF path to instance-role credentials.",
+          "cli": "aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --http-tokens required --http-put-response-hop-limit 1 --http-endpoint enabled --region <REGION>",
+          "reversible": true,
+          "caution": "Hop limit 1 can break container workloads needing 2; confirm first."
+        }
+      ]
+    },
+    {
+      "id": "security_group_opening",
+      "title": "Security group opened to the internet",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Authorizing new ingress/egress or modifying rules is how an attacker exposes services (SSH/RDP/databases) or opens an egress path. Behaviour = the rule change.",
+      "hunt": {
+        "actions": [
+          "AuthorizeSecurityGroupIngress", "AuthorizeSecurityGroupEgress",
+          "ModifySecurityGroupRules"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revoke the added ingress rule",
+          "why": "Closes the exposure the attacker opened.",
+          "cli": "aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the exact rule from the finding before revoking."
+        }
+      ]
+    },
+    {
+      "id": "resource_hijacking",
+      "title": "Compute spin-up (crypto-mining / abuse)",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Launching instances or fleets, especially in bursts or unusual regions, is the signature of resource hijacking for crypto-mining.",
+      "hunt": {
+        "actions": ["RunInstances", "RequestSpotInstances", "CreateFleet", "StartInstances"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the unauthorized instances (preserve for forensics)",
+          "why": "Halts abuse while keeping volumes for investigation.",
+          "cli": "aws ec2 stop-instances --instance-ids <INSTANCE_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Snapshot volumes before any terminate; terminate only after triage."
+        }
+      ]
+    },
+    {
+      "id": "snapshot_image_sharing",
+      "title": "Snapshot / AMI shared externally",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "Modifying a snapshot or image attribute to add another account or public access exfiltrates whole volumes/disk images without any object-level read.",
+      "hunt": {
+        "actions": ["ModifySnapshotAttribute", "ModifyImageAttribute", "ResetSnapshotAttribute"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Make the snapshot private again",
+          "why": "Removes external create-volume permission.",
+          "cli": "aws ec2 reset-snapshot-attribute --snapshot-id <SNAPSHOT_ID> --attribute createVolumePermission --region <REGION>",
+          "reversible": true
+        },
+        {
+          "action": "Make the AMI private again",
+          "why": "Removes external launch permission on the image.",
+          "cli": "aws ec2 modify-image-attribute --image-id <AMI_ID> --launch-permission \"{\\\"Remove\\\":[{\\\"Group\\\":\\\"all\\\"}]}\" --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "network_backdoor",
+      "title": "Network path / egress tampering",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Creating peering, routes, gateways, or VPN connections can establish a persistent egress or inbound path that bypasses existing controls.",
+      "hunt": {
+        "actions": [
+          "CreateVpcPeeringConnection", "CreateRoute", "ReplaceRoute",
+          "CreateInternetGateway", "AttachInternetGateway", "CreateNatGateway",
+          "CreateVpnConnection", "CreateVpnGateway"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and remove the unauthorized network object",
+          "why": "Closes the backdoor path (peering/route/gateway/VPN).",
+          "cli": "aws ec2 delete-vpc-peering-connection --vpc-peering-connection-id <PCX_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the object is not load-bearing for production before deleting."
+        }
+      ]
+    },
+    {
+      "id": "flow_log_tampering",
+      "title": "VPC Flow Logs deleted",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Deleting flow logs is defense evasion -- it removes network-level visibility during an intrusion.",
+      "hunt": {
+        "actions": ["DeleteFlowLogs"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Recreate VPC Flow Logs",
+          "why": "Restores network visibility the attacker removed.",
+          "cli": "aws ec2 create-flow-logs --resource-type VPC --resource-ids <VPC_ID> --traffic-type ALL --log-group-name <LOG_GROUP> --deliver-logs-permission-arn <ROLE_ARN> --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

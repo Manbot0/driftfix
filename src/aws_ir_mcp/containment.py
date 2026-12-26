@@ -225,10 +225,29 @@ REGISTRY: dict[tuple[str, str], list[Action]] = {
 
 def _instance_id_from(finding: dict[str, Any]) -> str | None:
     for block in finding.get("evidence", []):
+        if not isinstance(block, dict):
+            continue
         for key in ("instances", "calls"):
             for row in block.get(key, []) or []:
                 if row.get("instance_id"):
                     return row["instance_id"]
+    return None
+
+
+def _inline_actions(finding: dict[str, Any]) -> list[Action] | None:
+    """Containment carried inline by a spec-driven finding, if any."""
+    for block in finding.get("evidence", []):
+        if isinstance(block, dict) and isinstance(block.get("containment"), list):
+            return [
+                Action(
+                    action=str(c.get("action", "")),
+                    why=str(c.get("why", "")),
+                    cli=str(c.get("cli", "")),
+                    reversible=bool(c.get("reversible", False)),
+                    caution=str(c.get("caution", "")),
+                )
+                for c in block["containment"]
+            ]
     return None
 
 
@@ -250,7 +269,9 @@ def recommend(bundle: dict[str, Any]) -> dict[str, Any]:
         severity = finding.get("severity", "")
         if severity == "info":
             continue  # nothing was found for this step
-        actions = REGISTRY.get((scenario, step))
+        # Spec-driven findings carry their containment inline; hardcoded
+        # scenarios look theirs up in the registry.
+        actions = _inline_actions(finding) or REGISTRY.get((scenario, step))
         if not actions:
             continue
         ctx = dict(base_ctx)
