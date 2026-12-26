@@ -201,10 +201,12 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `bedrockmantle` | *LLMjacking via the Mantle endpoint (data; missed by `bedrock.amazonaws.com` detections)* |
 
 > **Where this is heading:** [`ARCHITECTURE.md`](ARCHITECTURE.md) lays out the
-> target design — three focused MCP servers (this CloudTrail management-event
-> engine, a data-event/CloudWatch query-backend, and a deterministic
-> GuardDuty-style detection layer) behind one thin orchestrator that correlates
-> their findings into a single incident timeline.
+> target design — a three-server family behind one thin orchestrator that
+> correlates their findings into a single incident timeline:
+> **`deadreckon`** (this CloudTrail management-event engine) ·
+> **`deadreckon-extended`** (the logs you must enable — data events + CloudWatch,
+> via Athena / CloudWatch Logs Insights / local files) ·
+> **`deadreckon-detect`** (deterministic detection, GuardDuty & beyond).
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/deadreckon/specs/SCHEMA.md). It's validated on load,

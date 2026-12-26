@@ -4,6 +4,14 @@ This document describes where the project is today and the target architecture:
 **three focused MCP servers behind one thin orchestrator agent.** It is a design
 reference, not a changelog — it should stay true as the pieces land.
 
+The family:
+
+| Repo | Role | Status |
+|---|---|---|
+| **`deadreckon`** | CloudTrail management-event engine (playbooks + coverage + containment) | live (this repo) |
+| **`deadreckon-extended`** | Extended coverage — the logs you must *enable*: CloudTrail data events + CloudWatch Logs, queryable via Athena, CloudWatch Logs Insights, or local files | planned |
+| **`deadreckon-detect`** | Deterministic behavioural detection — GuardDuty-style and beyond (impossible travel, new-ASN sign-in, credential anomalies), no ML | planned |
+
 ## Principles (unchanged across every layer)
 
 - **Read-only by construction.** Mutation is blocked at the botocore layer, not
@@ -38,18 +46,17 @@ widest-possible IAM policy on every call.
                  ┌──────────────────────── │ ───────────────────────┐
                  ▼                          ▼                         ▼
    ┌───────────────────────┐  ┌───────────────────────┐  ┌────────────────────────┐
-   │  deadreckon (this repo)│  │  data-event / CW       │  │  make-shift GuardDuty   │
-   │  CloudTrail MANAGEMENT  │  │  query-backend         │  │  detection layer        │
-   │  events via LookupEvents│  │  (planned)             │  │  (planned)              │
+   │  deadreckon (this repo)│  │  deadreckon-extended    │  │  deadreckon-detect      │
+   │  CloudTrail MANAGEMENT  │  │  (planned)              │  │  (planned)              │
+   │  events via LookupEvents│  │  logs you must ENABLE   │  │  deterministic detection│
    ├───────────────────────┤  ├───────────────────────┤  ├────────────────────────┤
-   │ • per-service playbooks │  │ • reads trail's S3      │  │ • impossible travel     │
-   │   (spec library)        │  │   data-event destination│  │ • new-region / new-ASN  │
-   │ • scenario tools        │  │ • CloudWatch Logs       │  │   sign-in               │
-   │ • logging-coverage      │  │   Insights (EKS audit/  │  │ • credential-use        │
-   │   discovery             │  │   authenticator, …)     │  │   anomalies             │
-   │ • containment operator  │  │ • S3/RDS Data API/SNS/  │  │ • all deterministic,    │
-   │                         │  │   AgentCore/Mantle      │  │   no ML                 │
-   │                         │  │   invoke data events    │  │                         │
+   │ • per-service playbooks │  │ • CloudTrail data events│  │ • impossible travel     │
+   │   (spec library)        │  │   + CloudWatch Logs     │  │ • new-region / new-ASN  │
+   │ • scenario tools        │  │ • query via: Athena,    │  │   sign-in               │
+   │ • logging-coverage      │  │   CW Logs Insights, or  │  │ • credential-use        │
+   │   discovery             │  │   LOCAL FILES (offline) │  │   anomalies             │
+   │ • containment operator  │  │ • S3/RDS/SNS/AgentCore/ │  │ • GuardDuty & beyond,   │
+   │                         │  │   Mantle · EKS audit    │  │   no ML                 │
    └───────────────────────┘  └───────────────────────┘  └────────────────────────┘
 ```
 
@@ -63,33 +70,45 @@ widest-possible IAM policy on every call.
   logging-coverage discovery step, and the advisory containment operator.
 - **Coverage honesty:** data-plane scenarios are catalogued here (`log_source:
   data`) with full containment, but coverage reports them as *needs data-event
-  backend* — they are owned at runtime by server 2.
+  backend* — they are owned at runtime by `deadreckon-extended`.
 
-### 2. Data-event / CloudWatch query-backend (planned, separate repo)
+### 2. `deadreckon-extended` — the logs you must enable (planned, separate repo)
 
-The home for everything `LookupEvents` structurally cannot see:
+The home for everything `LookupEvents` structurally cannot see — the sources that
+only exist once you *turn them on*, which is exactly why a dedicated engine earns
+its keep:
 
-- **CloudTrail data events** read from the **trail's S3 destination** (Athena /
-  CloudTrail Lake / `SELECT`-only): S3 object access, RDS Data API
-  (`AWS::RDS::DBCluster`), SNS `Publish` (`AWS::SNS::Topic`), AgentCore
-  `InvokeAgentRuntime` / Gateway / WebSearch, and **Bedrock Mantle**
+- **CloudTrail data events** (delivered to the trail's S3 destination): S3 object
+  access, RDS Data API (`AWS::RDS::DBCluster`), SNS `Publish` (`AWS::SNS::Topic`),
+  AgentCore `InvokeAgentRuntime` / Gateway / WebSearch, and **Bedrock Mantle**
   `CreateInference` (event source `bedrock-mantle.amazonaws.com` — missed by any
   `bedrock.amazonaws.com` detection).
 - **CloudWatch Logs** sources that are not CloudTrail at all: EKS control-plane
   logs (`api | audit | authenticator | controllerManager | scheduler`).
-- **Guard:** query backends are read-only by a `SELECT`-only guard, mirroring the
-  botocore guard here.
-- **Why separate:** different collection (query a log store vs. an API), a
-  different IAM surface (Athena/Glue/S3 read, CloudWatch Logs read), and a
-  different cost model (data events and log scanning are billed).
 
-### 3. Make-shift GuardDuty — deterministic detection layer (planned, separate repo)
+**Three interchangeable query modes, same deterministic scenarios on top:**
+
+- **a) Athena** — query CloudTrail data events in S3 (and CloudTrail Lake).
+- **b) CloudWatch Logs Insights** — EKS control-plane logs and anything vended to
+  CloudWatch.
+- **c) Local files** — point it at exported log files on disk and run the same
+  playbooks **offline**. This matters for real IR: logs are often pulled to a
+  forensics box with no live credentials, and the detections still work air-gapped.
+
+**Guard:** read-only by a `SELECT`-only guard, mirroring core's botocore guard.
+**Why separate:** different collection (query a log store / read files vs. call an
+API), a different IAM surface (Athena/Glue/S3 read, CloudWatch Logs read, or none
+at all in local mode), and a different cost model (data events and log scanning
+are billed).
+
+### 3. `deadreckon-detect` — deterministic detection, GuardDuty & beyond (planned, separate repo)
 
 Deterministic behavioural anomaly detection over sign-in / credential-use
-activity, without GuardDuty enabled and without ML:
+activity — what GuardDuty does and more — without GuardDuty enabled and without ML:
 
 - impossible travel, new-region / new-ASN sign-in, credential-use anomalies.
-- Fixed rules and thresholds expressed as data, same determinism contract.
+- Fixed rules and thresholds expressed as data, same determinism contract: the
+  same history always yields the same detections, with the reasoning shown.
 
 ## The thin orchestrator agent
 
@@ -103,9 +122,9 @@ One small agent is the "single thing that hooks it all together" for the user:
 3. **Merge.** Combines each server's `EvidenceBundle` into one timeline and one
    containment set.
 4. **Correlate.** Links findings that share an actor / principal / resource
-   across servers into a single incident (e.g. a management-event IAM change here
-   + a data-event S3 read from server 2 + an impossible-travel sign-in from
-   server 3 = one story).
+   across servers into a single incident (e.g. a management-event IAM change from
+   `deadreckon` + a data-event S3 read from `deadreckon-extended` + an
+   impossible-travel sign-in from `deadreckon-detect` = one story).
 5. **Export.** Emits a JSON / Markdown incident timeline for handoff.
 
 The orchestrator stays *thin*: no detection logic of its own, so the per-engine
@@ -123,7 +142,7 @@ boundaries and determinism are preserved.
 - **Export format.** A stable JSON timeline plus a readable Markdown report, so an
   incident can be handed to a human or another tool.
 - **Per-scenario data-resource type (optional, backward-compatible).** When
-  server 2 exists, an optional scenario field naming the exact data-event
+  `deadreckon-extended` exists, an optional scenario field naming the exact data-event
   resource type (e.g. `AWS::BedrockAgentCore::Gateway`) lets coverage and the
   query-backend target precisely. Added as an optional field so the v1.0 spec
   schema stays intact.
