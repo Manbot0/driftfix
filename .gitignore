@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local tooling / editor
+.vscode/
+.idea/
+.DS_Store
+
+# Never commit AWS credentials or local config
+.env
+*.pem
+credentials
+config
+.aws/
