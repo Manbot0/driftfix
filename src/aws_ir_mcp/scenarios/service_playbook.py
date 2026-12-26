@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import coverage as _coverage
 from ..cloudtrail import ParsedEvent, collect_management_events, resolve_regions
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
@@ -51,6 +52,20 @@ def caller_identity(ctx: IncidentContext) -> None:
         f"Running the {spec['display_name']} playbook in account {ident.get('Account')}.",
         evidence=[ctx.bundle.subject],
     )
+
+
+def assess_coverage(ctx: IncidentContext) -> None:
+    if not ctx.params.get("check_coverage", True):
+        return
+    spec = ctx.params["spec"]
+    try:
+        _coverage.add_coverage_finding(ctx, spec)
+    except Exception as exc:  # noqa: BLE001 - coverage is best-effort, never fatal
+        ctx.bundle.add_finding(
+            "logging_coverage", Severity.INFO, "Logging coverage unavailable",
+            f"Could not assess logging posture ({type(exc).__name__}); "
+            "scenario coverage is unknown for this run.",
+        )
 
 
 def collect_activity(ctx: IncidentContext) -> None:
@@ -106,12 +121,20 @@ def evaluate(ctx: IncidentContext) -> None:
         )
 
     if fired == 0:
-        note = ""
-        if has_data_scenario:
+        coverage = ctx.cache.get("coverage", {})
+        blind = [sid for sid, c in coverage.items() if not c.get("covered")]
+        if blind:
+            note = (
+                f" {len(blind)} scenario(s) are BLIND (logging off): "
+                f"{', '.join(sorted(blind))} -- a quiet result there is not all-clear."
+            )
+        elif has_data_scenario:
             note = (
                 " Some scenarios require data-event logging (e.g. S3 object-level); "
                 "no matches there may mean logging is off, not absence of activity."
             )
+        else:
+            note = ""
         ctx.bundle.add_finding(
             "evaluate", Severity.INFO, "No playbook scenarios fired",
             f"Evaluated {len(spec['scenarios'])} scenario(s) for "
@@ -122,6 +145,7 @@ def evaluate(ctx: IncidentContext) -> None:
 def build_playbook() -> list[Step]:
     return [
         Step("caller_identity", caller_identity),
+        Step("assess_coverage", assess_coverage),
         Step("collect_activity", collect_activity),
         Step("evaluate", evaluate),
     ]
@@ -133,6 +157,7 @@ def run(
     lookback_days: int = 14,
     region: str | None = None,
     regions: list[str] | None = None,
+    check_coverage: bool = True,
 ) -> EvidenceBundle:
     spec = load_spec(service)
     problems = validate_spec(spec, stem=service)
@@ -143,5 +168,6 @@ def run(
         "lookback_days": lookback_days,
         "region": region or "us-east-1",
         "regions": regions,
+        "check_coverage": check_coverage,
     }
     return run_playbook(f"service_playbook:{service}", build_playbook(), session, params)

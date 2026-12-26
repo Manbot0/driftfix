@@ -13,7 +13,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from . import containment, spec
+from . import containment, coverage, spec
 from .aws_client import GuardedSession
 from .scenarios import compromised_credential, foothold, hunter, imds, service_playbook
 
@@ -201,6 +201,7 @@ def run_service_playbook(
     lookback_days: int = 14,
     region: str | None = None,
     regions: list[str] | None = None,
+    check_coverage: bool = True,
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Run one service's behavioural playbook against CloudTrail (read-only).
@@ -210,11 +211,16 @@ def run_service_playbook(
     Deterministic. Each fired finding carries its containment inline, so passing
     the result to recommend_containment yields remediation guidance.
 
+    Also assesses logging coverage first (unless check_coverage is false), so the
+    result labels which scenarios are covered vs blind -- a quiet result for a
+    blind scenario means its logging is off, not that nothing happened.
+
     Args:
         service: Service key from list_service_playbooks (e.g. "iam", "s3", "ec2").
         lookback_days: How far back to search CloudTrail (max 90 days).
         region: Home region for global calls / region enumeration (default us-east-1).
         regions: Explicit regions to sweep; omitted enumerates enabled regions.
+        check_coverage: Assess logging posture and label coverage (default true).
         profile: Optional named AWS profile to use for credentials.
 
     Returns:
@@ -223,7 +229,39 @@ def run_service_playbook(
     """
     effective_region = region or "us-east-1"
     session = GuardedSession(region=effective_region, profile=profile)
-    bundle = service_playbook.run(session, service, lookback_days, effective_region, regions)
+    bundle = service_playbook.run(
+        session, service, lookback_days, effective_region, regions, check_coverage
+    )
+    return bundle.to_dict()
+
+
+@mcp.tool()
+def assess_logging_coverage(
+    region: str | None = None,
+    regions: list[str] | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Assess the account's logging coverage across all playbooks (read-only).
+
+    Enumerates the logging posture -- CloudTrail trails, their logging status and
+    event selectors (management vs data events, read/write type, multi-region),
+    and AWS Config recorder status -- then derives, per service scenario, whether
+    it is covered (its events would be logged) or blind (required logging off).
+    Use this before trusting a quiet investigation: a blind scenario can hide
+    activity. Makes only Describe/Get/List calls.
+
+    Args:
+        region: Home region for global calls / region enumeration (default us-east-1).
+        regions: Explicit regions (reserved; discovery is posture-level).
+        profile: Optional named AWS profile to use for credentials.
+
+    Returns:
+        An evidence bundle: the logging posture, per-service covered/blind counts,
+        and the specific blind scenarios with the reason each is blind.
+    """
+    effective_region = region or "us-east-1"
+    session = GuardedSession(region=effective_region, profile=profile)
+    bundle = coverage.run_assessment(session, effective_region, regions)
     return bundle.to_dict()
 
 

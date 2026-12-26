@@ -17,6 +17,11 @@ chain.
 | `iam:GetAccountSummary` | hunter | Read account-wide posture (root MFA, root access keys, counts). |
 | `ec2:DescribeRegions` | hunter, imds | Enumerate enabled regions to sweep multi-region. |
 | `ec2:DescribeInstances` | imds | Read instance metadata options (IMDSv1/hop limit) and instance IPs. |
+| `cloudtrail:DescribeTrails` | coverage | List trails to assess logging coverage. |
+| `cloudtrail:GetTrailStatus` | coverage | Check whether each trail is actively logging. |
+| `cloudtrail:GetEventSelectors` | coverage | Read management/data event selectors and read/write type. |
+| `config:DescribeConfigurationRecorders` | coverage | Enumerate AWS Config recorders. |
+| `config:DescribeConfigurationRecorderStatus` | coverage | Check whether Config is recording. |
 
 The `foothold` scenario reads entirely from CloudTrail plus `GetCallerIdentity`,
 so it needs no permissions beyond those above.

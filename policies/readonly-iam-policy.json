@@ -22,6 +22,18 @@
         "ec2:DescribeInstances"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "LoggingCoverageDiscoveryReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "cloudtrail:DescribeTrails",
+        "cloudtrail:GetTrailStatus",
+        "cloudtrail:GetEventSelectors",
+        "config:DescribeConfigurationRecorders",
+        "config:DescribeConfigurationRecorderStatus"
+      ],
+      "Resource": "*"
     }
   ]
 }

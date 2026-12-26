@@ -44,8 +44,10 @@ class FakeSession:
 
 
 def _run(service, events):
+    # Fire-path tests disable coverage; coverage is exercised separately below.
     return service_playbook.run(
-        FakeSession(events), service, lookback_days=14, regions=["us-east-1"]
+        FakeSession(events), service, lookback_days=14, regions=["us-east-1"],
+        check_coverage=False,
     ).to_dict()
 
 
@@ -210,6 +212,52 @@ def test_redshift_snapshot_sharing_is_critical():
 def test_elb_event_source_is_elasticloadbalancing():
     bundle = _run("elb", [_event("CreateListener", "elasticloadbalancing.amazonaws.com")])
     assert _finding(bundle, "exposure_routing")
+
+
+class _CoverageCloudTrail(FakeCloudTrail):
+    """Adds the coverage-discovery calls on top of lookup_events."""
+    def __init__(self, events, mgmt=True, rw="All", data_types=None):
+        super().__init__(events)
+        self._mgmt, self._rw, self._data = mgmt, rw, data_types or []
+
+    def describe_trails(self, **kwargs):
+        return {"trailList": [{"Name": "org", "TrailARN": "arn:aws:cloudtrail:::trail/org",
+                               "HomeRegion": "us-east-1", "IsMultiRegionTrail": True}]}
+
+    def get_trail_status(self, **kwargs):
+        return {"IsLogging": True}
+
+    def get_event_selectors(self, **kwargs):
+        return {"EventSelectors": [{"ReadWriteType": self._rw,
+                                    "IncludeManagementEvents": self._mgmt,
+                                    "DataResources": [{"Type": t} for t in self._data]}]}
+
+
+class _CoverageConfig:
+    def describe_configuration_recorder_status(self, **kwargs):
+        return {"ConfigurationRecordersStatus": [{"recording": True}]}
+
+
+class _CoverageSession:
+    def __init__(self, ct):
+        self._c = {"sts": FakeSTS(), "cloudtrail": ct, "config": _CoverageConfig()}
+
+    def client(self, service, region=None):
+        return self._c[service]
+
+
+def test_run_with_coverage_adds_finding_and_labels_blind():
+    # S3 with no events: data scenario is BLIND (no data events), so the quiet
+    # result must be labelled, not read as all-clear.
+    ct = _CoverageCloudTrail(events=[], mgmt=True, rw="All", data_types=[])
+    bundle = service_playbook.run(
+        _CoverageSession(ct), "s3", lookback_days=14, regions=["us-east-1"],
+        check_coverage=True,
+    ).to_dict()
+    cov = [f for f in bundle["findings"] if f["step"] == "logging_coverage"]
+    assert cov, "coverage finding should be present"
+    evaluate = [f for f in bundle["findings"] if f["step"] == "evaluate"][0]
+    assert "BLIND" in evaluate["detail"]
 
 
 def test_audit_trail_records_calls():

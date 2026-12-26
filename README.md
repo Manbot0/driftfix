@@ -45,6 +45,7 @@ reproducible, cheap on the model, and safe to point at a live account.
 | 🔧 `investigate_imds_exposure` | IMDS exposure + instance-role credential theft. |
 | 📚 `list_service_playbooks` | List the services that have a per-service playbook. |
 | ▶️ `run_service_playbook` | Run one service's behavioural playbook against CloudTrail. |
+| 🔦 `assess_logging_coverage` | Enumerate logging posture; label every scenario covered vs blind. |
 | 🛡️ `recommend_containment` | Turn any findings into advisory containment steps + CLI. |
 
 The first four are **hand-built scenarios** (bespoke, multi-step logic). The
@@ -196,6 +197,26 @@ and the test suite checks every shipped spec against the schema.
 
 ---
 
+## 🔦 Logging coverage — `assess_logging_coverage`
+
+A quiet result only means something if the relevant logs are on. This step
+enumerates the account's logging posture with read-only calls — CloudTrail
+trails, their logging status and event selectors (management vs data events,
+read/write type, multi-region), and AWS Config recorder status — then derives,
+per scenario, whether it is **covered** or **blind**:
+
+- A **management-event** scenario is covered when a trail is actively logging
+  management events (with caveats surfaced: write-only trails miss read calls; a
+  single-region trail is blind in regions without one).
+- A **data-event** scenario (`log_source: data`, e.g. S3 object reads) is covered
+  only when CloudTrail data events are enabled for that service's resource type
+  (`AWS::S3::Object`, …). Data events are off by default, so these are blind
+  unless explicitly turned on.
+
+`run_service_playbook` runs this first (unless `check_coverage=false`) and labels
+findings accordingly, so a BLIND scenario with no hits is never mistaken for
+all-clear. The derivation is deterministic given the discovered posture.
+
 ## 🛡️ Containment operator — `recommend_containment`
 
 Turns the evidence bundle from **any** tool above into recommended containment
@@ -267,6 +288,7 @@ src/aws_ir_mcp/
 ├── signals.py           # shared behavioural API-action matchers
 ├── evidence.py          # findings / timeline / audit-trail bundle
 ├── containment.py       # advisory containment operator
+├── coverage.py          # logging-posture discovery + covered/blind derivation
 ├── spec.py              # service-playbook spec loader + validator
 ├── scenarios/           # hand-built scenarios + the generic playbook runner
 └── specs/               # per-service playbook data (+ SCHEMA.md)
