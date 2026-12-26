@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "service": "elb",
+  "event_source": "elasticloadbalancing.amazonaws.com",
+  "display_name": "Elastic Load Balancing",
+  "description": "Load balancing (Classic and v2 ALB/NLB share this event source). Attackers create or rewire a load balancer to expose internal targets publicly, reroute traffic, disable access logs, or register their own targets.",
+  "scenarios": [
+    {
+      "id": "exposure_routing",
+      "title": "Load balancer created / listener or rule rewired",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating a load balancer or changing listeners/rules/security groups can publish internal targets to the internet or route traffic to an attacker-chosen target group.",
+      "hunt": {
+        "actions": [
+          "CreateLoadBalancer", "CreateListener", "ModifyListener",
+          "CreateRule", "ModifyRule", "SetSecurityGroups"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revert the listener/rule and restrict security groups",
+          "why": "Restores intended routing and removes public exposure.",
+          "cli": "aws elbv2 set-security-groups --load-balancer-arn <LB_ARN> --security-groups <KNOWN_GOOD_SG> --region <REGION>",
+          "reversible": true,
+          "caution": "Review listener rules in the finding; revert any attacker-added forward target."
+        }
+      ]
+    },
+    {
+      "id": "logging_or_target_tampering",
+      "title": "Access logging disabled / targets registered",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Disabling access logs blinds traffic visibility; registering unexpected targets can insert an attacker-controlled backend behind the load balancer.",
+      "hunt": {
+        "actions": ["ModifyLoadBalancerAttributes", "RegisterTargets"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable access logging / deregister rogue targets",
+          "why": "Restores visibility and removes attacker backends.",
+          "cli": "aws elbv2 modify-load-balancer-attributes --load-balancer-arn <LB_ARN> --attributes Key=access_logs.s3.enabled,Value=true --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

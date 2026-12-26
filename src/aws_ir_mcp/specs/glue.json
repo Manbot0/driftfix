@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "service": "glue",
+  "event_source": "glue.amazonaws.com",
+  "display_name": "AWS Glue",
+  "description": "Managed ETL. Attackers run code under the Glue service role via jobs or dev endpoints (credential theft, mining, data movement), or read connection objects that carry data-store credentials.",
+  "scenarios": [
+    {
+      "id": "job_backdoor",
+      "title": "ETL job created / run",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Creating or updating a job and running it executes attacker-supplied script under the Glue role -- credential theft or data movement dressed up as ETL.",
+      "hunt": {
+        "actions": ["CreateJob", "UpdateJob", "StartJobRun"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the job run and review the job script/role",
+          "why": "Halts execution under the Glue role; the script location may be attacker-controlled.",
+          "cli": "aws glue batch-stop-job-run --job-name <JOB> --job-run-ids <RUN_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Review the ScriptLocation and the job's IAM role policies."
+        }
+      ]
+    },
+    {
+      "id": "dev_endpoint_abuse",
+      "title": "Development endpoint created",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A Glue dev endpoint gives interactive compute running as the Glue role -- a long-known path to run arbitrary code and harvest the role's credentials.",
+      "hunt": {
+        "actions": ["CreateDevEndpoint", "UpdateDevEndpoint"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the dev endpoint",
+          "why": "Removes the interactive compute running under the Glue role.",
+          "cli": "aws glue delete-dev-endpoint --endpoint-name <ENDPOINT> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm no legitimate development depends on it."
+        }
+      ]
+    },
+    {
+      "id": "connection_access",
+      "title": "Connection objects created / read",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Glue connections store data-store credentials; reading or adding connections can exfiltrate those credentials or wire a job to an attacker data store.",
+      "hunt": {
+        "actions": ["GetConnection", "GetConnections", "CreateConnection", "UpdateConnection"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Rotate credentials in the affected connection; review the principal",
+          "why": "Any connection read must have its stored credentials treated as exposed.",
+          "cli": "# Rotate the data-store credentials referenced by the connection; review the caller",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "sagemaker",
+  "event_source": "sagemaker.amazonaws.com",
+  "display_name": "Amazon SageMaker",
+  "description": "Managed ML. Attackers run code under a SageMaker execution role via notebook instances or training/processing jobs -- credential theft, mining, or data exfiltration.",
+  "scenarios": [
+    {
+      "id": "notebook_abuse",
+      "title": "Notebook instance created / accessed",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "A notebook instance runs code as its execution role; a presigned URL grants access to it. A classic path to run arbitrary code and harvest the role's credentials.",
+      "hunt": {
+        "actions": ["CreateNotebookInstance", "UpdateNotebookInstance", "CreatePresignedNotebookInstanceUrl"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the notebook instance",
+          "why": "Halts code execution under the execution role while preserving it for forensics.",
+          "cli": "aws sagemaker stop-notebook-instance --notebook-instance-name <NOTEBOOK> --region <REGION>",
+          "reversible": true,
+          "caution": "Review the execution role's policies and anything the notebook accessed."
+        }
+      ]
+    },
+    {
+      "id": "training_job_abuse",
+      "title": "Training / processing job launched",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Training, processing, and transform jobs run attacker-supplied containers/code under the SageMaker role -- mining, credential theft, or reading/writing data as that role.",
+      "hunt": {
+        "actions": ["CreateTrainingJob", "CreateProcessingJob", "CreateTransformJob"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the job and review its container / role",
+          "why": "Halts execution under the SageMaker role; the container image may be attacker-controlled.",
+          "cli": "aws sagemaker stop-training-job --training-job-name <JOB> --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "cloudfront",
+  "event_source": "cloudfront.amazonaws.com",
+  "display_name": "Amazon CloudFront",
+  "description": "Global CDN. Attackers repoint a distribution's origin to hijack traffic, bypass a WAF, or disable access logging; or delete a distribution to disrupt a service. CloudFront is global and its events land in us-east-1; CloudTrail logs the plain operation names (e.g. UpdateDistribution).",
+  "scenarios": [
+    {
+      "id": "distribution_tampering",
+      "title": "Distribution created / updated",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating or updating a distribution can change its origin (traffic hijack), detach a WAF, or turn off access logging -- all via the distribution config in one call.",
+      "hunt": {
+        "actions": ["CreateDistribution", "UpdateDistribution"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the distribution's known-good config",
+          "why": "Re-points the origin, re-attaches the WAF, and re-enables logging.",
+          "cli": "aws cloudfront update-distribution --id <DISTRIBUTION_ID> --distribution-config file://known-good-config.json --if-match <ETAG>",
+          "reversible": true,
+          "caution": "Capture the current config/ETag first for evidence; changes take time to propagate."
+        }
+      ]
+    },
+    {
+      "id": "distribution_removal",
+      "title": "Distribution deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting a distribution takes a delivery endpoint offline -- a disruption signal when unexpected.",
+      "hunt": {
+        "actions": ["DeleteDistribution"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the actor and recreate the distribution if unauthorized",
+          "why": "Confirms authorization; the endpoint must be recreated from its prior config.",
+          "cli": "# Review the caller in the finding; recreate the distribution from version-controlled config",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

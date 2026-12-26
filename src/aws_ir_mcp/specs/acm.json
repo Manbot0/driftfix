@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "acm",
+  "event_source": "acm.amazonaws.com",
+  "display_name": "AWS Certificate Manager",
+  "description": "TLS certificate management. Attackers export a certificate's private key (possible for private-CA-issued certs), or request/import certificates for domains they control to enable interception or phishing.",
+  "scenarios": [
+    {
+      "id": "certificate_export",
+      "title": "Certificate private key exported",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "ExportCertificate returns the certificate chain and the private key (for ACM private-CA-issued certificates) -- direct key-material exfiltration enabling impersonation / interception.",
+      "hunt": {
+        "actions": ["ExportCertificate"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revoke and reissue the exported certificate",
+          "why": "An exported private key is compromised; the certificate must be revoked and reissued.",
+          "cli": "# Revoke via the issuing ACM Private CA, then request/import a replacement certificate",
+          "reversible": false,
+          "caution": "Rotate anything that trusted the old certificate/key."
+        }
+      ]
+    },
+    {
+      "id": "certificate_tampering",
+      "title": "Certificate requested / imported / deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Requesting or importing a certificate for an attacker domain supports interception/phishing; deleting a certificate in use disrupts TLS for a service.",
+      "hunt": {
+        "actions": ["RequestCertificate", "ImportCertificate", "DeleteCertificate"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the certificate and its associations",
+          "why": "Confirms whether the request/import/delete was legitimate and what relies on it.",
+          "cli": "aws acm describe-certificate --certificate-arn <CERT_ARN> --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

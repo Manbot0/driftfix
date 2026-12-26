@@ -101,6 +101,15 @@ def test_core_specs_use_known_event_sources():
         "ssm": "ssm.amazonaws.com",
         "organizations": "organizations.amazonaws.com",
         "config": "config.amazonaws.com",
+        "glue": "glue.amazonaws.com",
+        "athena": "athena.amazonaws.com",
+        "redshift": "redshift.amazonaws.com",
+        "sagemaker": "sagemaker.amazonaws.com",
+        "apigateway": "apigateway.amazonaws.com",
+        "cloudfront": "cloudfront.amazonaws.com",
+        "elb": "elasticloadbalancing.amazonaws.com",
+        "backup": "backup.amazonaws.com",
+        "acm": "acm.amazonaws.com",
     }
     for service, source in expected.items():
         assert spec.load_spec(service)["event_source"] == source

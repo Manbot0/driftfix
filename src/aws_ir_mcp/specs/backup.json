@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "service": "backup",
+  "event_source": "backup.amazonaws.com",
+  "display_name": "AWS Backup",
+  "description": "Centralized backup. A prime ransomware / anti-recovery target: attackers delete recovery points and vaults, or remove the immutability (vault lock) and open the vault policy so backups can be deleted.",
+  "scenarios": [
+    {
+      "id": "recovery_destruction",
+      "title": "Recovery points / vaults / plans deleted",
+      "kind": "common",
+      "severity": "critical",
+      "rationale": "Deleting recovery points, vaults, or plans -- or stopping backup jobs -- removes the ability to restore. This is the anti-recovery step that precedes or accompanies extortion.",
+      "hunt": {
+        "actions": ["DeleteRecoveryPoint", "DeleteBackupVault", "DeleteBackupPlan", "StopBackupJob"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop further deletion and preserve remaining recovery points",
+          "why": "Protect what remains; deleted recovery points generally cannot be recovered.",
+          "cli": "# Review the caller in the finding; remove its backup-delete permissions and apply vault lock to remaining vaults",
+          "reversible": false,
+          "caution": "Treat already-deleted recovery points as unrecoverable; prioritise locking what is left."
+        }
+      ]
+    },
+    {
+      "id": "immutability_weakening",
+      "title": "Vault lock removed / vault policy opened / lifecycle shortened",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Removing the vault lock, opening the vault access policy, or shortening recovery-point lifecycle makes backups deletable or expires them early -- clearing the way for destruction.",
+      "hunt": {
+        "actions": ["DeleteBackupVaultLockConfiguration", "PutBackupVaultAccessPolicy", "UpdateRecoveryPointLifecycle"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-apply vault lock and restore the vault policy",
+          "why": "Restores immutability so backups cannot be deleted or expired early.",
+          "cli": "aws backup put-backup-vault-lock-configuration --backup-vault-name <VAULT> --min-retention-days <DAYS> --region <REGION>",
+          "reversible": false,
+          "caution": "Compliance-mode vault lock cannot be removed once set; review retention before applying."
+        }
+      ]
+    }
+  ]
+}

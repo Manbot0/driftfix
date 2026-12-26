@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "service": "apigateway",
+  "event_source": "apigateway.amazonaws.com",
+  "display_name": "Amazon API Gateway",
+  "description": "Managed API fronting. Attackers stand up or rewire an API to proxy to internal resources, expose a function without auth, or weaken an existing stage/method's authorization.",
+  "scenarios": [
+    {
+      "id": "api_backdoor",
+      "title": "API created / wired to a backend",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating or importing an API and wiring an integration/method can publish a public front door to internal services or invoke a function with no (or weak) authorization.",
+      "hunt": {
+        "actions": [
+          "CreateRestApi", "ImportRestApi", "CreateApi",
+          "PutIntegration", "PutMethod", "CreateDeployment"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized API / integration",
+          "why": "Removes the attacker's front door to the backend.",
+          "cli": "aws apigateway delete-rest-api --rest-api-id <API_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the API is not legitimate; capture its config first."
+        }
+      ]
+    },
+    {
+      "id": "stage_tampering",
+      "title": "Stage / method authorization changed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Updating a stage or method can disable authorization, change the integration target, or alter throttling -- weakening an existing API rather than creating one.",
+      "hunt": {
+        "actions": ["UpdateStage", "UpdateMethod", "UpdateRestApi", "UpdateIntegration"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and revert the stage/method change",
+          "why": "Restores the API's intended authorization and routing.",
+          "cli": "# Review the change in the finding; re-deploy the known-good stage/method configuration",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

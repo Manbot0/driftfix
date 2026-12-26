@@ -180,6 +180,15 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `ssm` | remote command/session (RCE) · Parameter Store exfiltration · document tampering |
 | `organizations` | SCP tampering · delegated-admin abuse · account manipulation |
 | `config` | recorder disabled · rule/scope tampering |
+| `glue` | ETL job backdoor · dev-endpoint abuse · connection-credential access |
+| `athena` | query exfiltration · workgroup output-location tampering |
+| `redshift` | snapshot sharing · public exposure · cluster IAM-role attach |
+| `sagemaker` | notebook abuse · training/processing job abuse |
+| `apigateway` | API backdoor/proxy · stage/method auth weakening |
+| `cloudfront` | distribution tampering · distribution removal |
+| `elb` | exposure/routing change · logging/target tampering |
+| `backup` | recovery-point destruction · immutability (vault-lock) weakening |
+| `acm` | certificate private-key export · certificate tampering |
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/aws_ir_mcp/specs/SCHEMA.md). It's validated on load,

@@ -190,6 +190,28 @@ def test_cloudformation_stackset_fanout_is_critical():
     assert hit and hit[0]["severity"] == "critical"
 
 
+def test_backup_recovery_destruction_is_critical():
+    bundle = _run("backup", [_event("DeleteRecoveryPoint", "backup.amazonaws.com")])
+    hit = _finding(bundle, "recovery_destruction")
+    assert hit and hit[0]["severity"] == "critical"
+
+
+def test_acm_certificate_export_fires():
+    bundle = _run("acm", [_event("ExportCertificate", "acm.amazonaws.com")])
+    assert _finding(bundle, "certificate_export")
+
+
+def test_redshift_snapshot_sharing_is_critical():
+    bundle = _run("redshift", [_event("AuthorizeSnapshotAccess", "redshift.amazonaws.com")])
+    hit = _finding(bundle, "snapshot_sharing")
+    assert hit and hit[0]["severity"] == "critical"
+
+
+def test_elb_event_source_is_elasticloadbalancing():
+    bundle = _run("elb", [_event("CreateListener", "elasticloadbalancing.amazonaws.com")])
+    assert _finding(bundle, "exposure_routing")
+
+
 def test_audit_trail_records_calls():
     bundle = _run("iam", [_event("CreateAccessKey", "iam.amazonaws.com")])
     ops = {(a["service"], a["operation"]) for a in bundle["actions"]}

@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "service": "athena",
+  "event_source": "athena.amazonaws.com",
+  "display_name": "Amazon Athena",
+  "description": "Serverless query over S3 data lakes. Attackers run queries to read large amounts of data (results land in S3), or retarget a workgroup's output location to a bucket they control.",
+  "scenarios": [
+    {
+      "id": "query_exfiltration",
+      "title": "Queries executed over the data lake",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "StartQueryExecution reads data-lake contents and writes results to an S3 output location -- a direct read/exfiltration path, especially from a principal that does not normally query.",
+      "hunt": {
+        "actions": ["StartQueryExecution"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the querying principal and the result bucket",
+          "why": "Confirm what was queried and where results went; data read must be treated as exposed.",
+          "cli": "# Review the caller and the workgroup's result location in the finding; deactivate the key if unexpected",
+          "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "workgroup_tampering",
+      "title": "Workgroup output location changed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Creating or updating a workgroup can point query results at an attacker-controlled bucket or disable output-location enforcement -- turning every subsequent query into exfiltration.",
+      "hunt": {
+        "actions": ["CreateWorkGroup", "UpdateWorkGroup"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the workgroup's result configuration and enforcement",
+          "why": "Points results back to a controlled bucket and re-enables enforcement.",
+          "cli": "aws athena update-work-group --work-group <WORKGROUP> --configuration-updates ResultConfigurationUpdates={OutputLocation=s3://<KNOWN_GOOD_BUCKET>/},EnforceWorkGroupConfiguration=true --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

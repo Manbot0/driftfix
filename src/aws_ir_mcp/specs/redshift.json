@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "service": "redshift",
+  "event_source": "redshift.amazonaws.com",
+  "display_name": "Amazon Redshift",
+  "description": "Managed data warehouse. Attackers exfiltrate whole clusters by sharing snapshots, expose clusters publicly, or attach a privileged IAM role to pull data to S3. (Redshift Serverless uses a separate event source.)",
+  "scenarios": [
+    {
+      "id": "snapshot_sharing",
+      "title": "Cluster snapshot shared / copied",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "Authorizing snapshot access to another account (or copying a snapshot out) lets an attacker restore the entire warehouse elsewhere -- full data exfiltration.",
+      "hunt": {
+        "actions": ["AuthorizeSnapshotAccess", "CreateClusterSnapshot", "CopyClusterSnapshot"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revoke snapshot access",
+          "why": "Removes the external account's ability to restore the snapshot.",
+          "cli": "aws redshift revoke-snapshot-access --snapshot-identifier <SNAPSHOT_ID> --account-with-restore-access <ACCOUNT_ID> --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "public_exposure",
+      "title": "Cluster made public / SG opened / copy restored",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Making a cluster publicly accessible, opening its security group, or restoring a snapshot into a reachable cluster exposes the warehouse.",
+      "hunt": {
+        "actions": [
+          "ModifyCluster", "AuthorizeClusterSecurityGroupIngress", "RestoreFromClusterSnapshot"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove public accessibility from the cluster",
+          "why": "Takes the warehouse off the public internet.",
+          "cli": "aws redshift modify-cluster --cluster-identifier <CLUSTER_ID> --no-publicly-accessible --region <REGION>",
+          "reversible": true,
+          "caution": "Review any attacker-restored cluster copy."
+        }
+      ]
+    },
+    {
+      "id": "cluster_role_attach",
+      "title": "IAM role attached to cluster",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Attaching an IAM role to a cluster lets COPY/UNLOAD read or write S3 as that role -- a privilege-escalation and exfiltration path from inside SQL.",
+      "hunt": {
+        "actions": ["ModifyClusterIamRoles"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove the attached IAM role",
+          "why": "Revokes the cluster's ability to act as that role against S3.",
+          "cli": "aws redshift modify-cluster-iam-roles --cluster-identifier <CLUSTER_ID> --remove-iam-roles <ROLE_ARN> --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}
