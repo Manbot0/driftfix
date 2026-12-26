@@ -1,5 +1,18 @@
 # Service-playbook spec schema
 
+**Version: 1.0 — locked 2026-12-26.** This is a stable contract. The library
+scales by *adding* spec files against this schema, not by changing it.
+
+Stability guarantees for v1.0:
+
+- Field names and meanings do not change.
+- New capability is added only as **backward-compatible optional fields**, so
+  every existing spec stays valid.
+- Any breaking change bumps the major version (2.0) and is called out here.
+
+A spec may declare `"schema_version": "1.0"` at the top level (optional). When
+present it must equal the locked version; when omitted, v1.0 is assumed.
+
 Each file in this directory is one AWS service's incident-response playbook,
 expressed as **structured data** so the engine stays generic and every spec is
 machine-validatable and testable. One file per service: `<service>.json`, where
@@ -14,6 +27,7 @@ addresses, user agents, or other transient indicators. Matching is deterministic
 
 | Field | Type | Req | Notes |
 |---|---|---|---|
+| `schema_version` | string | no | If present, must equal the locked version (`1.0`). Omitted = assume `1.0`. |
 | `service` | string | yes | Lowercase service key; must equal the filename stem. |
 | `event_source` | string | yes | CloudTrail `eventSource`, e.g. `iam.amazonaws.com`. |
 | `display_name` | string | yes | Human name of the service. |

@@ -13,6 +13,10 @@ from typing import Any
 
 SPECS_DIR = Path(__file__).parent / "specs"
 
+# The schema is locked at this version (see specs/SCHEMA.md). Specs may omit
+# schema_version (v1.0 is assumed); if present it must equal this.
+SCHEMA_VERSION = "1.0"
+
 _KINDS = {"common", "hypothetical", "anomaly"}
 _SEVERITIES = {"critical", "high", "medium", "low", "info"}
 _LOG_SOURCES = {"management", "data"}
@@ -46,6 +50,12 @@ def validate_spec(spec: dict[str, Any], *, stem: str | None = None) -> list[str]
 
     for key in ("service", "event_source", "display_name", "description"):
         req_str(spec, key, "top-level")
+
+    if "schema_version" in spec and spec.get("schema_version") != SCHEMA_VERSION:
+        errors.append(
+            f"top-level: schema_version must be '{SCHEMA_VERSION}' "
+            f"(got {spec.get('schema_version')!r})"
+        )
 
     if stem is not None and spec.get("service") != stem:
         errors.append(f"top-level: service '{spec.get('service')}' != filename stem '{stem}'")

@@ -55,6 +55,20 @@ def test_reversible_must_be_boolean():
     assert any("reversible" in p for p in spec.validate_spec(s, stem="s3"))
 
 
+def test_schema_version_absent_is_valid():
+    s = spec.load_spec("iam")
+    assert "schema_version" not in s or s["schema_version"] == spec.SCHEMA_VERSION
+    assert spec.validate_spec(s, stem="iam") == []
+
+
+def test_declared_schema_version_must_match_lock():
+    s = copy.deepcopy(spec.load_spec("iam"))
+    s["schema_version"] = spec.SCHEMA_VERSION
+    assert spec.validate_spec(s, stem="iam") == []
+    s["schema_version"] = "2.0"
+    assert any("schema_version" in p for p in spec.validate_spec(s, stem="iam"))
+
+
 def test_load_unknown_service_raises():
     with pytest.raises(FileNotFoundError):
         spec.load_spec("does-not-exist")
