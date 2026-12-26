@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "route53",
+  "event_source": "route53.amazonaws.com",
+  "display_name": "Amazon Route 53 (hosted zones)",
+  "description": "DNS hosting. Attackers alter records to redirect traffic, intercept mail, or take over subdomains, and tamper with hosted zones. Route 53 is global (events land in us-east-1). Domain-registrar actions use a separate event source (route53domains) and spec.",
+  "scenarios": [
+    {
+      "id": "dns_record_tampering",
+      "title": "DNS records changed",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "ChangeResourceRecordSets can repoint A/CNAME/MX/NS records to attacker infrastructure -- traffic redirection, mail interception, or subdomain takeover.",
+      "hunt": {
+        "actions": ["ChangeResourceRecordSets"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revert the altered record set",
+          "why": "Restores DNS to the known-good target.",
+          "cli": "aws route53 change-resource-record-sets --hosted-zone-id <ZONE_ID> --change-batch file://known-good-records.json",
+          "reversible": true,
+          "caution": "Capture the current record set first for evidence; DNS caches may lag."
+        }
+      ]
+    },
+    {
+      "id": "zone_tampering",
+      "title": "Hosted zone created / deleted / associated",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Creating or deleting hosted zones, or associating a zone with another VPC, can hijack name resolution or split-horizon DNS for a domain.",
+      "hunt": {
+        "actions": ["CreateHostedZone", "DeleteHostedZone", "AssociateVPCWithHostedZone"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the zone change and revert",
+          "why": "Confirms whether the zone action was authorized and restores resolution.",
+          "cli": "# Review the caller and zone in the finding; disassociate rogue VPCs or recreate the zone",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

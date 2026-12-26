@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "service": "efs",
+  "event_source": "elasticfilesystem.amazonaws.com",
+  "display_name": "Amazon EFS",
+  "description": "Managed network file storage. Attackers expose a file system via policy or new mount targets, replicate it to a region they control, or delete it.",
+  "scenarios": [
+    {
+      "id": "filesystem_exposure",
+      "title": "File system exposed / newly mountable",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A permissive file-system policy, a new mount target, or changed mount-target security groups can make the file system reachable from where the attacker operates.",
+      "hunt": {
+        "actions": ["PutFileSystemPolicy", "CreateMountTarget", "ModifyMountTargetSecurityGroups"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the file-system policy / remove the mount target",
+          "why": "Takes the file system off the attacker-reachable path.",
+          "cli": "aws efs put-file-system-policy --file-system-id <FS_ID> --policy file://known-good-fs-policy.json --region <REGION>",
+          "reversible": true,
+          "caution": "If a rogue mount target was added, delete it; confirm no workload depends on it."
+        }
+      ]
+    },
+    {
+      "id": "data_replication_exfil",
+      "title": "Replication to another region configured",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating a replication configuration copies the whole file system to a destination (and region) the attacker can control -- bulk exfiltration.",
+      "hunt": {
+        "actions": ["CreateReplicationConfiguration"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized replication configuration",
+          "why": "Stops the file system being copied to the attacker's destination.",
+          "cli": "aws efs delete-replication-configuration --source-file-system-id <FS_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Data already replicated should be treated as exposed."
+        }
+      ]
+    },
+    {
+      "id": "destruction",
+      "title": "File system / mount targets deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting mount targets or the file system destroys access to the data -- disruption / anti-recovery.",
+      "hunt": {
+        "actions": ["DeleteFileSystem", "DeleteMountTarget", "PutBackupPolicy"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the actor; restore from backup if deleted",
+          "why": "Confirms authorization; a deleted file system recovers only from AWS Backup.",
+          "cli": "# Review the caller in the finding; restore via AWS Backup if needed",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

@@ -171,6 +171,15 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `guardduty` | detector disabled · finding suppression / IP trust-listing |
 | `sns` | external subscription exfiltration · topic-policy opening |
 | `sqs` | queue-policy opening · queue purge/delete |
+| `eks` | cluster-access backdoor · control-plane tampering · compute spin-up |
+| `ecs` | malicious task run · service tampering |
+| `ecr` | image poisoning · repo/registry exposure · image destruction |
+| `efs` | file-system exposure · replication exfiltration · destruction |
+| `route53` | DNS record tampering · hosted-zone tampering |
+| `cloudformation` | stack deployment · StackSet org-wide fan-out · stack destruction |
+| `ssm` | remote command/session (RCE) · Parameter Store exfiltration · document tampering |
+| `organizations` | SCP tampering · delegated-admin abuse · account manipulation |
+| `config` | recorder disabled · rule/scope tampering |
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/aws_ir_mcp/specs/SCHEMA.md). It's validated on load,

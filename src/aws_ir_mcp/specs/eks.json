@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "service": "eks",
+  "event_source": "eks.amazonaws.com",
+  "display_name": "Amazon EKS",
+  "description": "Managed Kubernetes. Attackers grant themselves cluster access, expose the API server endpoint, disable control-plane logging, or spin up compute. These are the EKS control-plane CloudTrail events (not in-cluster Kubernetes audit logs).",
+  "scenarios": [
+    {
+      "id": "cluster_access_backdoor",
+      "title": "Cluster access granted to a principal",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "EKS access entries map an IAM principal to Kubernetes RBAC. Creating an access entry or associating an access policy can hand an attacker cluster-admin without touching aws-auth.",
+      "hunt": {
+        "actions": ["CreateAccessEntry", "AssociateAccessPolicy", "UpdateAccessEntry"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized access entry",
+          "why": "Revokes the IAM-to-RBAC mapping the attacker added.",
+          "cli": "aws eks delete-access-entry --cluster-name <CLUSTER> --principal-arn <PRINCIPAL_ARN> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the principal is not a legitimate operator first."
+        }
+      ]
+    },
+    {
+      "id": "control_plane_tampering",
+      "title": "API endpoint exposed / logging changed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "UpdateClusterConfig can make the API server endpoint public or disable control-plane audit logging -- exposure and defense evasion in one call.",
+      "hunt": {
+        "actions": ["UpdateClusterConfig"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restrict the endpoint and re-enable logging",
+          "why": "Takes the API server private again and restores audit logging.",
+          "cli": "aws eks update-cluster-config --name <CLUSTER> --resources-vpc-config endpointPublicAccess=false,endpointPrivateAccess=true --logging '{\"clusterLogging\":[{\"types\":[\"api\",\"audit\",\"authenticator\"],\"enabled\":true}]}' --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "compute_spinup",
+      "title": "Node group / Fargate profile created",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Creating node groups or Fargate profiles adds compute an attacker can use for mining or to run workloads under the cluster's roles.",
+      "hunt": {
+        "actions": ["CreateNodegroup", "CreateFargateProfile"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized node group / profile",
+          "why": "Removes attacker-added compute.",
+          "cli": "aws eks delete-nodegroup --cluster-name <CLUSTER> --nodegroup-name <NODEGROUP> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the compute is not a legitimate scale-out first."
+        }
+      ]
+    }
+  ]
+}

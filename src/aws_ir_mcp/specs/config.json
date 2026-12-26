@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "config",
+  "event_source": "config.amazonaws.com",
+  "display_name": "AWS Config",
+  "description": "Resource-configuration recording and compliance. Disabling the recorder or removing rules is defense evasion -- it hides configuration drift and resource changes an attacker is making.",
+  "scenarios": [
+    {
+      "id": "recorder_disabled",
+      "title": "Configuration recorder stopped / deleted",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Stopping or deleting the configuration recorder or delivery channel halts the record of resource changes -- blinding drift and change detection.",
+      "hunt": {
+        "actions": ["StopConfigurationRecorder", "DeleteConfigurationRecorder", "DeleteDeliveryChannel"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restart the configuration recorder",
+          "why": "Restores recording of resource configuration changes.",
+          "cli": "aws configservice start-configuration-recorder --configuration-recorder-name <RECORDER_NAME> --region <REGION>",
+          "reversible": true,
+          "caution": "A deleted recorder/delivery channel must be recreated."
+        }
+      ]
+    },
+    {
+      "id": "rule_tampering",
+      "title": "Config rules / recorder scope changed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting rules or narrowing the recorder's resource scope quietly reduces compliance visibility while Config still appears active.",
+      "hunt": {
+        "actions": ["DeleteConfigRule", "PutConfigurationRecorder"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the rule / full recorder scope",
+          "why": "Re-establishes the compliance coverage the change removed.",
+          "cli": "aws configservice put-configuration-recorder --configuration-recorder file://known-good-recorder.json --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "service": "organizations",
+  "event_source": "organizations.amazonaws.com",
+  "display_name": "AWS Organizations",
+  "description": "Multi-account governance. Tampering here is high-impact and org-wide: weakening service control policies removes guardrails everywhere, and delegated-admin/account changes extend reach. Organizations is global (events land in us-east-1).",
+  "scenarios": [
+    {
+      "id": "scp_tampering",
+      "title": "Service control policy weakened",
+      "kind": "common",
+      "severity": "critical",
+      "rationale": "Detaching, editing, deleting, or disabling SCP policy types removes the guardrails that constrain every account in the org -- a prerequisite the attacker clears before broader abuse.",
+      "hunt": {
+        "actions": ["DetachPolicy", "UpdatePolicy", "DeletePolicy", "DisablePolicyType"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-attach / restore the SCP",
+          "why": "Reinstates the org-wide guardrail the attacker removed.",
+          "cli": "aws organizations attach-policy --policy-id <POLICY_ID> --target-id <TARGET_ID>",
+          "reversible": true,
+          "caution": "Capture the current policy/attachment state first for evidence."
+        }
+      ]
+    },
+    {
+      "id": "delegated_admin_abuse",
+      "title": "Delegated admin / trusted access granted",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Registering a delegated administrator or enabling trusted service access hands an account control over an org-level service -- durable cross-account persistence.",
+      "hunt": {
+        "actions": ["RegisterDelegatedAdministrator", "EnableAWSServiceAccess"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Deregister the delegated administrator",
+          "why": "Revokes the account's org-service control.",
+          "cli": "aws organizations deregister-delegated-administrator --account-id <ACCOUNT_ID> --service-principal <SERVICE_PRINCIPAL>",
+          "reversible": true,
+          "caution": "Confirm the delegation is not a legitimate security tooling setup."
+        }
+      ]
+    },
+    {
+      "id": "account_manipulation",
+      "title": "Accounts created / invited / removed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Creating or inviting an account can plant attacker-controlled infrastructure inside the org's trust boundary; removing one can detach it from governance.",
+      "hunt": {
+        "actions": ["CreateAccount", "InviteAccountToOrganization", "RemoveAccountFromOrganization"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the account change with the management-account owner",
+          "why": "New/removed accounts change the org's trust boundary and need owner confirmation.",
+          "cli": "# Review the caller and account in the finding; cancel invitations or quarantine the account",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

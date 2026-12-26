@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "service": "ecr",
+  "event_source": "ecr.amazonaws.com",
+  "display_name": "Amazon ECR",
+  "description": "Container registry. A supply-chain target: attackers push poisoned images, open repository/registry policies to other accounts, or delete images to disrupt deployment.",
+  "scenarios": [
+    {
+      "id": "image_poisoning",
+      "title": "Image pushed to a repository",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Pushing an image (especially overwriting a known tag) can inject a backdoored container that downstream services then deploy -- a supply-chain compromise.",
+      "hunt": {
+        "actions": ["PutImage"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and remove the pushed image",
+          "why": "Stops the poisoned image being pulled and deployed.",
+          "cli": "aws ecr batch-delete-image --repository-name <REPO> --image-ids imageTag=<TAG> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the push is not a legitimate CI build; check which tasks/services reference the tag."
+        }
+      ]
+    },
+    {
+      "id": "repo_exposure",
+      "title": "Repository / registry policy opened",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Setting a repository or registry policy can grant other accounts pull (image theft) or push (poisoning) access.",
+      "hunt": {
+        "actions": ["SetRepositoryPolicy", "PutRegistryPolicy"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the repository policy",
+          "why": "Removes the cross-account access the change granted.",
+          "cli": "aws ecr set-repository-policy --repository-name <REPO> --policy-text file://known-good-repo-policy.json --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "image_destruction",
+      "title": "Images / repository deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Bulk image deletion or deleting a repository disrupts deployment and can be an anti-recovery move.",
+      "hunt": {
+        "actions": ["BatchDeleteImage", "DeleteRepository"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the actor; rebuild/restore images as needed",
+          "why": "Confirms whether the deletion was authorized; images must be re-pushed from source.",
+          "cli": "# Review the caller in the finding; re-push affected images from CI",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

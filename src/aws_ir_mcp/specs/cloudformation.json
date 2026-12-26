@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "service": "cloudformation",
+  "event_source": "cloudformation.amazonaws.com",
+  "display_name": "AWS CloudFormation",
+  "description": "Infrastructure-as-code. A powerful, often-overlooked privilege path: a stack can create IAM roles, instances, and more under CloudFormation's permissions. StackSets can push that across an entire organization.",
+  "scenarios": [
+    {
+      "id": "infra_deployment",
+      "title": "Stack created / updated",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Deploying or updating a stack can provision privileged resources (IAM roles, instances, functions) in one call -- a privilege-escalation and persistence path that hides inside normal IaC activity.",
+      "hunt": {
+        "actions": ["CreateStack", "UpdateStack", "ExecuteChangeSet"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the stack's resources; delete if malicious",
+          "why": "Removes attacker-provisioned infrastructure (and the roles it created).",
+          "cli": "aws cloudformation delete-stack --stack-name <STACK> --region <REGION>",
+          "reversible": false,
+          "caution": "Inspect the template/change set first; deletion removes the stack's resources."
+        }
+      ]
+    },
+    {
+      "id": "stackset_fanout",
+      "title": "StackSet deployed across accounts",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "StackSets push a stack to many accounts/regions at once -- an attacker with management/delegated-admin access can use them for organization-wide lateral movement and persistence.",
+      "hunt": {
+        "actions": ["CreateStackSet", "CreateStackInstances", "UpdateStackSet"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the StackSet instances, then the StackSet",
+          "why": "Rolls back the fan-out across every targeted account/region.",
+          "cli": "aws cloudformation delete-stack-instances --stack-set-name <STACKSET> --no-retain-stacks --regions <REGION> --accounts <ACCOUNT_IDS> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm scope from the finding; this affects multiple accounts."
+        }
+      ]
+    },
+    {
+      "id": "stack_destruction",
+      "title": "Stack deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting a stack tears down its resources -- a disruption signal when unexpected.",
+      "hunt": {
+        "actions": ["DeleteStack"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the actor and redeploy from source if unauthorized",
+          "why": "Confirms authorization; resources recover by redeploying the template.",
+          "cli": "# Review the caller in the finding; redeploy the stack from version control",
+          "reversible": false
+        }
+      ]
+    }
+  ]
+}

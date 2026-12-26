@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "service": "ssm",
+  "event_source": "ssm.amazonaws.com",
+  "display_name": "AWS Systems Manager",
+  "description": "Fleet management -- and one of the strongest lateral-movement and RCE vectors in AWS. Attackers run commands or open shells on instances, read Parameter Store secrets, or plant malicious automation documents.",
+  "scenarios": [
+    {
+      "id": "remote_execution",
+      "title": "Command run / session opened on instances",
+      "kind": "common",
+      "severity": "critical",
+      "rationale": "SendCommand and StartSession execute code or open an interactive shell on managed instances -- direct remote code execution and lateral movement across the fleet.",
+      "hunt": {
+        "actions": ["SendCommand", "StartSession", "ResumeSession"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Terminate the session; restrict SSM on the targets",
+          "why": "Cuts the attacker's shell/command channel to the instances.",
+          "cli": "aws ssm terminate-session --session-id <SESSION_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Review what the command/session did on each target instance."
+        }
+      ]
+    },
+    {
+      "id": "parameter_exfiltration",
+      "title": "Parameter Store values read",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Reading parameters -- especially SecureString values or a whole path -- exfiltrates secrets and config an attacker uses to pivot.",
+      "hunt": {
+        "actions": ["GetParameter", "GetParameters", "GetParametersByPath"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Rotate exposed SecureString parameters; review the principal",
+          "why": "Any secret read must be treated as compromised.",
+          "cli": "aws ssm put-parameter --name <PARAM_NAME> --type SecureString --value <NEW_VALUE> --overwrite --region <REGION>",
+          "reversible": false,
+          "caution": "Deactivate the reading principal's key if the access is unexpected."
+        }
+      ]
+    },
+    {
+      "id": "document_tampering",
+      "title": "Automation document created / shared",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Creating or updating an SSM document, or sharing it, plants reusable automation (including runCommand steps) an attacker can execute later or across accounts.",
+      "hunt": {
+        "actions": ["CreateDocument", "UpdateDocument", "ModifyDocumentPermission"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove sharing / delete the malicious document",
+          "why": "Stops the automation being run or reused cross-account.",
+          "cli": "aws ssm modify-document-permission --name <DOC_NAME> --permission-type Share --account-ids-to-remove all --region <REGION>",
+          "reversible": true,
+          "caution": "Review the document's steps before deleting; capture it for evidence."
+        }
+      ]
+    }
+  ]
+}

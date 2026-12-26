@@ -167,6 +167,29 @@ def test_cloudtrail_stoplogging_is_critical():
     assert hit and hit[0]["severity"] == "critical"
 
 
+def test_ssm_remote_execution_is_critical():
+    bundle = _run("ssm", [_event("SendCommand", "ssm.amazonaws.com")])
+    hit = _finding(bundle, "remote_execution")
+    assert hit and hit[0]["severity"] == "critical"
+
+
+def test_organizations_scp_tampering_is_critical():
+    bundle = _run("organizations", [_event("DetachPolicy", "organizations.amazonaws.com")])
+    hit = _finding(bundle, "scp_tampering")
+    assert hit and hit[0]["severity"] == "critical"
+
+
+def test_route53_record_tampering_fires():
+    bundle = _run("route53", [_event("ChangeResourceRecordSets", "route53.amazonaws.com")])
+    assert _finding(bundle, "dns_record_tampering")
+
+
+def test_cloudformation_stackset_fanout_is_critical():
+    bundle = _run("cloudformation", [_event("CreateStackSet", "cloudformation.amazonaws.com")])
+    hit = _finding(bundle, "stackset_fanout")
+    assert hit and hit[0]["severity"] == "critical"
+
+
 def test_audit_trail_records_calls():
     bundle = _run("iam", [_event("CreateAccessKey", "iam.amazonaws.com")])
     ops = {(a["service"], a["operation"]) for a in bundle["actions"]}

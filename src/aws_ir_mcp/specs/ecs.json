@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "service": "ecs",
+  "event_source": "ecs.amazonaws.com",
+  "display_name": "Amazon ECS",
+  "description": "Container orchestration. Attackers register and run attacker-controlled task definitions for crypto-mining or to abuse the task role for credential theft, or stand up persistent services.",
+  "scenarios": [
+    {
+      "id": "malicious_task",
+      "title": "Attacker-controlled task registered / run",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Registering a task definition with an attacker image/command and running it executes code under the task role -- crypto-mining or task-role credential theft via the task metadata endpoint.",
+      "hunt": {
+        "actions": ["RegisterTaskDefinition", "RunTask", "StartTask"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the unauthorized task",
+          "why": "Halts the running container while preserving it for forensics.",
+          "cli": "aws ecs stop-task --cluster <CLUSTER> --task <TASK_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Deregister the malicious task definition and review the task role's policies."
+        }
+      ]
+    },
+    {
+      "id": "service_tampering",
+      "title": "Service created / updated",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Creating or updating a service keeps attacker containers running and self-healing -- persistence through the scheduler.",
+      "hunt": {
+        "actions": ["CreateService", "UpdateService"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Scale the service to zero / delete it",
+          "why": "Stops the scheduler from re-launching attacker containers.",
+          "cli": "aws ecs update-service --cluster <CLUSTER> --service <SERVICE> --desired-count 0 --region <REGION>",
+          "reversible": true
+        }
+      ]
+    }
+  ]
+}

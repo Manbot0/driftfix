@@ -92,6 +92,15 @@ def test_core_specs_use_known_event_sources():
         "guardduty": "guardduty.amazonaws.com",
         "sns": "sns.amazonaws.com",
         "sqs": "sqs.amazonaws.com",
+        "eks": "eks.amazonaws.com",
+        "ecs": "ecs.amazonaws.com",
+        "ecr": "ecr.amazonaws.com",
+        "efs": "elasticfilesystem.amazonaws.com",
+        "route53": "route53.amazonaws.com",
+        "cloudformation": "cloudformation.amazonaws.com",
+        "ssm": "ssm.amazonaws.com",
+        "organizations": "organizations.amazonaws.com",
+        "config": "config.amazonaws.com",
     }
     for service, source in expected.items():
         assert spec.load_spec(service)["event_source"] == source
