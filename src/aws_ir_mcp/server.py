@@ -13,6 +13,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from . import containment
 from .aws_client import GuardedSession
 from .scenarios import compromised_credential, foothold, hunter, imds
 
@@ -147,6 +148,28 @@ def investigate_imds_exposure(
     session = GuardedSession(region=effective_region, profile=profile)
     bundle = imds.run(session, lookback_days, effective_region, regions)
     return bundle.to_dict()
+
+
+@mcp.tool()
+def recommend_containment(evidence: dict[str, Any]) -> dict[str, Any]:
+    """Recommend containment steps for a scenario's findings (advisory only).
+
+    Pass the evidence bundle returned by any investigate_* / baseline tool.
+    Returns a deterministic set of recommended containment actions, each with
+    the exact AWS CLI a responder would run and whether it is reversible.
+
+    This server executes nothing and makes no AWS calls here: the recommended
+    CLI is for a human to review and run. Recommendations prefer the
+    least-destructive effective action and preserve evidence.
+
+    Args:
+        evidence: An evidence bundle (the dict returned by a scenario tool).
+
+    Returns:
+        A dict with the scenario, an advisory notice, and a list of
+        recommendations keyed to the findings, each with ordered actions.
+    """
+    return containment.recommend(evidence)
 
 
 def main() -> None:

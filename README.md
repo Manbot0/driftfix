@@ -102,6 +102,18 @@ deterministic (hard conditions, no scoring):
 > off-box-credential and anonymous-recon signals from the ARTEX writeup's
 > hunting guidance (the ARTEX article itself contains no IMDS specifics).
 
+### `recommend_containment`
+
+Turns the evidence bundle from any scenario above into recommended containment
+steps — **advisory only**. It makes no AWS calls and executes nothing; the
+server never mutates an account. For each non-info finding it emits an ordered
+set of actions with the exact AWS CLI a responder would run, whether the action
+is reversible, and a caution where one applies. The mapping is deterministic (a
+fixed registry keyed on scenario + finding), and recommendations prefer the
+least-destructive effective option (e.g. deactivate a key rather than delete
+it) and preserve evidence. Known identifiers (access key, instance, account)
+are filled into the CLI; unknown ones are left as explicit `<PLACEHOLDER>`s.
+
 ## Install
 
 ```bash
