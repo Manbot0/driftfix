@@ -56,7 +56,9 @@ def investigate_compromised_credential(
             missed even when another region is the default.
         allowlist: Optional known-benign actors to suppress (reduce noise). A dict
             with any of "principals" (user/role name or ARN substrings),
-            "source_ips" (exact IPs or CIDRs), "user_agents" (substrings). Events
+            "source_ips" (exact IPs or CIDRs), "user_agents" (substrings), and
+            "pairs" (scoped {"principal": sub, "actions": [EventName, ...]} entries
+            that only suppress those actions for that principal). Events
             attributable only to an allowlisted actor are recorded under
             allowlist_suppressed but excluded from the analysis steps.
         profile: Optional named AWS profile to use for credentials.
@@ -131,7 +133,9 @@ def detect_foothold(
         allowlist: Optional known-benign actors to suppress (reduce noise). A dict
             with any of "principals" (user/role name or ARN substrings, e.g.
             ["ci-deployer"]), "source_ips" (exact IPs or CIDRs), "user_agents"
-            (substrings, e.g. ["terraform"]). Events attributable only to an
+            (substrings, e.g. ["terraform"]), and "pairs" (scoped
+            {"principal": sub, "actions": [EventName, ...]} entries that suppress
+            only those actions for that principal). Events attributable only to an
             allowlisted actor are recorded under allowlist_suppressed but excluded
             from the foothold analysis.
         profile: Optional named AWS profile to use for credentials.
@@ -226,7 +230,9 @@ def detect_guardduty_signatures(
         allowlist: Optional known-benign actors to suppress (reduce noise). A dict
             with any of "principals" (user/role name or ARN substrings),
             "source_ips" (exact IPs or CIDRs), "user_agents" (substrings, e.g.
-            ["aws-cloudformation"]). Events attributable only to an allowlisted
+            ["aws-cloudformation"]), and "pairs" (scoped {"principal": sub,
+            "actions": [EventName, ...]} entries that suppress only those actions
+            for that principal). Events attributable only to an allowlisted
             actor are recorded under allowlist_suppressed but excluded from
             signature evaluation.
         profile: Optional named AWS profile to use for credentials.
@@ -434,7 +440,9 @@ def run_service_playbook(
             routine automation). A dict with any of: "principals" (role/user name
             or ARN substrings, e.g. ["ci-deployer"]), "source_ips" (exact IPs or
             CIDRs, e.g. ["10.0.0.0/8"]), "user_agents" (substrings, e.g.
-            ["terraform", "aws-cloudformation"]). Events attributable only to an
+            ["terraform", "aws-cloudformation"]), and "pairs" (scoped
+            {"principal": sub, "actions": [EventName, ...]} entries that suppress
+            only those actions for that principal). Events attributable only to an
             allowlisted actor are recorded but do not raise a finding; a
             partially-allowlisted scenario is scored on its remaining events.
         profile: Optional named AWS profile to use for credentials.

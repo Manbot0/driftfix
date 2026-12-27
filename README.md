@@ -56,6 +56,10 @@ reproducible, cheap on the model, and safe to point at a live account.
   the scenario, since the analysis is still scored on the remaining events and an
   allowlisted-but-compromised actor stays visible in the evidence (under an
   `allowlist_suppressed` finding, or the service playbook's suppression record).
+  For finer control, `pairs` scopes a principal to specific actions —
+  `{"principal": "ci-deployer", "actions": ["AttachRolePolicy", "PutRolePolicy"]}`
+  trusts the deploy role for policy attaches only, so a `StopLogging` or
+  `CreateAccessKey` by that same role still fires.
 - 🔑 **Flexible auth.** Standard boto3 credential chain: static keys, a named
   profile, environment variables, or an assumed role.
 

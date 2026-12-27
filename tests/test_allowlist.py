@@ -76,3 +76,78 @@ def test_partition_preserves_order_and_splits():
     flagged, expected = al.partition(events)
     assert len(flagged) == 1 and len(expected) == 2
     assert flagged[0].username == "attacker"
+
+
+# --- scoped (principal, action) pairs ------------------------------------
+
+def test_pair_scopes_suppression_to_listed_actions():
+    # The deploy role is benign *only* for AttachRolePolicy, not StopLogging.
+    al = Allowlist(pairs=[{"principal": "deploy-role",
+                           "actions": ["AttachRolePolicy", "PutRolePolicy"]}])
+    assert al.is_expected(_ev(name="AttachRolePolicy", username="deploy-role"))
+    assert al.is_expected(_ev(name="PutRolePolicy",
+                              arn="arn:aws:iam::1:role/deploy-role"))
+    # A dangerous action by the same role is NOT suppressed.
+    assert not al.is_expected(_ev(name="StopLogging", username="deploy-role"))
+
+
+def test_pair_action_match_is_case_insensitive():
+    al = Allowlist(pairs=[{"principal": "deploy-role",
+                           "actions": ["attachrolepolicy"]}])
+    assert al.is_expected(_ev(name="AttachRolePolicy", username="deploy-role"))
+
+
+def test_pair_principal_match_is_case_sensitive_like_principals():
+    al = Allowlist(pairs=[{"principal": "deploy-role",
+                           "actions": ["AttachRolePolicy"]}])
+    assert not al.is_expected(_ev(name="AttachRolePolicy", username="Deploy-Role"))
+
+
+def test_pair_requires_both_principal_and_action():
+    al = Allowlist(pairs=[{"principal": "deploy-role",
+                           "actions": ["AttachRolePolicy"]}])
+    # Right action, wrong principal -> flagged.
+    assert not al.is_expected(_ev(name="AttachRolePolicy", username="attacker"))
+    # Right principal, unlisted action -> flagged.
+    assert not al.is_expected(_ev(name="CreateAccessKey", username="deploy-role"))
+
+
+def test_pair_wildcard_expects_every_action():
+    al = Allowlist(pairs=[{"principal": "break-glass", "actions": ["*"]}])
+    assert al.is_expected(_ev(name="StopLogging", username="break-glass"))
+    assert al.is_expected(_ev(name="DeleteTrail", username="break-glass"))
+    assert not al.is_expected(_ev(name="StopLogging", username="someone-else"))
+
+
+def test_pair_accepts_single_action_string():
+    al = Allowlist(pairs=[{"principal": "deploy-role",
+                           "actions": "AttachRolePolicy"}])
+    assert al.is_expected(_ev(name="AttachRolePolicy", username="deploy-role"))
+
+
+def test_malformed_pairs_fail_closed():
+    # Missing principal, missing actions, empty actions, and non-dict entries
+    # all expect nothing rather than widening to a blanket principal match.
+    al = Allowlist(pairs=[
+        {"actions": ["AttachRolePolicy"]},   # no principal
+        {"principal": "deploy-role"},         # no actions
+        {"principal": "deploy-role", "actions": []},
+        "not-a-dict",
+        None,
+    ])
+    assert al.is_empty
+    assert not al.is_expected(_ev(name="AttachRolePolicy", username="deploy-role"))
+
+
+def test_pair_reason_string_names_principal_and_action():
+    al = Allowlist(pairs=[{"principal": "deploy-role",
+                           "actions": ["AttachRolePolicy"]}])
+    reason = al.match_reason(_ev(name="AttachRolePolicy", username="deploy-role"))
+    assert reason == "pair~deploy-role:AttachRolePolicy"
+
+
+def test_from_params_reads_pairs():
+    al = Allowlist.from_params(
+        {"pairs": [{"principal": "deploy-role", "actions": ["AttachRolePolicy"]}]})
+    assert not al.is_empty
+    assert al.is_expected(_ev(name="AttachRolePolicy", username="deploy-role"))

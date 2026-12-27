@@ -25,9 +25,19 @@ Matching is conservative and case-aware:
   (e.g. ``10.0.0.0/8``).
 - ``user_agents``: case-insensitive substring match against the event
   ``userAgent`` (e.g. ``terraform`` or ``aws-cloudformation``).
+- ``pairs``: a scoped ``(principal, actions)`` allowlist. Each entry is a dict
+  ``{"principal": <substring>, "actions": [<EventName>, ...]}``. A pair expects
+  an event only when the principal substring matches (as for ``principals``)
+  **and** the event's name is one of the listed actions. This lets an operator
+  say "the deploy role is benign *only* for ``AttachRolePolicy`` and
+  ``PutRolePolicy``" without blanket-trusting it for, say, ``StopLogging``.
+  Action names match case-insensitively; ``"*"`` in an entry's actions expects
+  every action for that principal (equivalent to a bare ``principals`` entry).
 
-An event is expected if it matches **any** dimension. An empty allowlist (the
-default) expects nothing, so behaviour is unchanged unless an operator opts in.
+An event is expected if it matches **any** dimension. The ``pairs`` dimension is
+the most specific, so it is checked first for reason attribution. An empty
+allowlist (the default) expects nothing, so behaviour is unchanged unless an
+operator opts in.
 """
 
 from __future__ import annotations
@@ -64,6 +74,7 @@ class Allowlist:
         principals: list[str] | None = None,
         source_ips: list[str] | None = None,
         user_agents: list[str] | None = None,
+        pairs: list[Any] | None = None,
     ) -> None:
         self.principals = [p for p in (principals or []) if p]
         self.user_agents = [ua.lower() for ua in (user_agents or []) if ua]
@@ -81,6 +92,25 @@ class Allowlist:
                 # A malformed IP/CIDR fails closed: keep it as an exact string so
                 # it matches nothing real rather than raising on operator typo.
                 self._exact_ips.add(entry)
+        # Scoped (principal, actions) entries. Stored as (substring, frozenset of
+        # lower-cased action names); "*" means every action for that principal.
+        self._pairs: list[tuple[str, frozenset[str]]] = []
+        for entry in pairs or []:
+            if not isinstance(entry, dict):
+                continue
+            principal = entry.get("principal")
+            raw_actions = entry.get("actions")
+            if isinstance(raw_actions, str):
+                raw_actions = [raw_actions]
+            if not principal or not raw_actions:
+                # A pair with no principal or no actions expects nothing (fail
+                # closed) rather than silently widening to a bare principal.
+                continue
+            actions = frozenset(
+                str(a).lower() for a in raw_actions if a
+            )
+            if actions:
+                self._pairs.append((str(principal), actions))
 
     @classmethod
     def from_params(cls, raw: Any) -> "Allowlist":
@@ -91,12 +121,17 @@ class Allowlist:
             principals=raw.get("principals"),
             source_ips=raw.get("source_ips"),
             user_agents=raw.get("user_agents"),
+            pairs=raw.get("pairs"),
         )
 
     @property
     def is_empty(self) -> bool:
         return not (
-            self.principals or self._exact_ips or self._networks or self.user_agents
+            self.principals
+            or self._exact_ips
+            or self._networks
+            or self.user_agents
+            or self._pairs
         )
 
     def _ip_matches(self, ip: str | None) -> bool:
@@ -117,6 +152,12 @@ class Allowlist:
         if self.is_empty:
             return None
         hay = _identity_haystack(ev)
+        if self._pairs:
+            name = str(getattr(ev, "name", None) or "")
+            name_l = name.lower()
+            for principal, actions in self._pairs:
+                if principal in hay and ("*" in actions or name_l in actions):
+                    return f"pair~{principal}:{name}"
         for p in self.principals:
             if p in hay:
                 return f"principal~{p}"
