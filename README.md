@@ -463,7 +463,10 @@ is filled into the CLI.
 - **Single-region tools.** `investigate_compromised_credential` now sweeps every
   enabled region (us-east-1 first) by default; pass `regions` to scope it.
   `detect_foothold` still queries one region (default `us-east-1`).
-- **90 days** is the most `LookupEvents` can return.
+- **90 days** is the most `LookupEvents` can return. Reaching past the 90-day
+  window and the 2,000-event cap — via an opt-in Athena / CloudTrail Lake query
+  backend — is scoped in [`docs/query-backend-design.md`](docs/query-backend-design.md)
+  (proposed, not built).
 - **SSM results are partial on large hosts.** Inventory and command history read
   the first page only, for at most 50 hosts; collection plans cover at most 25.
 - **Check `errors`.** A step that fails (for example on a missing permission) is
@@ -617,7 +620,7 @@ src/driftfix/
 ├── scenarios/           # hand-built scenarios + the generic playbook runner
 └── specs/               # per-service playbook data (+ SCHEMA.md)
 policies/                # least-privilege IAM policy + docs
-docs/                    # design notes (the unbuilt SSM executor)
+docs/                    # design notes (SSM host response; query-backend scoping)
 validation/              # hermetic replay suite: samples + expected findings
 tests/                   # hermetic, fake-client tests
 ```
