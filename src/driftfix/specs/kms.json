@@ -12,7 +12,11 @@
       "severity": "critical",
       "rationale": "Scheduling key deletion, disabling a key, or disabling rotation makes everything encrypted under it unrecoverable -- a ransomware / destruction signal.",
       "hunt": {
-        "actions": ["ScheduleKeyDeletion", "DisableKey", "DisableKeyRotation"],
+        "actions": [
+          "ScheduleKeyDeletion",
+          "DisableKey",
+          "DisableKeyRotation"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,10 @@
       "severity": "high",
       "rationale": "Rewriting a key policy or creating a grant can let an external principal decrypt data protected by the key -- silent data access without touching the data itself.",
       "hunt": {
-        "actions": ["PutKeyPolicy", "CreateGrant"],
+        "actions": [
+          "PutKeyPolicy",
+          "CreateGrant"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -52,7 +59,13 @@
       "severity": "medium",
       "rationale": "A spike of Decrypt / GenerateDataKey / ReEncrypt by an unexpected principal indicates data being read or staged for exfiltration.",
       "hunt": {
-        "actions": ["Decrypt", "GenerateDataKey", "GenerateDataKeyWithoutPlaintext", "ReEncryptFrom", "ReEncryptTo"],
+        "actions": [
+          "Decrypt",
+          "GenerateDataKey",
+          "GenerateDataKeyWithoutPlaintext",
+          "ReEncryptFrom",
+          "ReEncryptTo"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -61,6 +74,50 @@
           "why": "Cuts further decryption by a credential that should not be using the key.",
           "cli": "aws iam update-access-key --access-key-id <KEY_ID> --user-name <USER> --status Inactive",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "imported_key_material_destruction",
+      "title": "Imported key material deleted",
+      "kind": "anomaly",
+      "severity": "critical",
+      "rationale": "For a key created with imported material, DeleteImportedKeyMaterial removes that material immediately -- there is no pending-deletion window like ScheduleKeyDeletion -- rendering everything encrypted under the key instantly unusable. A fast, hard destruction / ransomware signal.",
+      "hunt": {
+        "actions": [
+          "DeleteImportedKeyMaterial"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-import the original key material",
+          "why": "Only re-importing the exact same material restores the key and the ability to decrypt existing ciphertext.",
+          "cli": "aws kms import-key-material --key-id <KEY_ID> --encrypted-key-material fileb://<MATERIAL> --import-token fileb://<TOKEN> --region <REGION>",
+          "reversible": false,
+          "caution": "Possible only if you retain the exact original material; otherwise the key and its ciphertext are permanently lost. Lock down the key policy to prevent repeat deletion."
+        }
+      ]
+    },
+    {
+      "id": "alias_retargeting",
+      "title": "Key alias repointed to another key",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "UpdateAlias repoints an alias to a different KMS key. An attacker can redirect an alias applications rely on to a key they control, so new data is encrypted under an attacker key (later decryptable by them) while the swap is invisible to callers that only reference the alias.",
+      "hunt": {
+        "actions": [
+          "UpdateAlias"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Repoint the alias back to the legitimate key",
+          "why": "Ensures callers using the alias encrypt/decrypt under the intended, controlled key.",
+          "cli": "aws kms update-alias --alias-name <ALIAS> --target-key-id <LEGIT_KEY_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the alias's current target first; audit data encrypted under the rogue key during the exposure window."
         }
       ]
     }

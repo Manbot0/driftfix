@@ -12,7 +12,11 @@
       "severity": "critical",
       "rationale": "Stopping logging or deleting a trail removes the primary record of activity -- almost always malicious and worth immediate attention.",
       "hunt": {
-        "actions": ["StopLogging", "DeleteTrail", "DeleteEventDataStore"],
+        "actions": [
+          "StopLogging",
+          "DeleteTrail",
+          "DeleteEventDataStore"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,10 @@
       "severity": "high",
       "rationale": "Changing a trail (e.g. off multi-region/global) or rewriting event selectors can silently exclude the attacker's activity from the log while the trail still appears healthy.",
       "hunt": {
-        "actions": ["UpdateTrail", "PutEventSelectors"],
+        "actions": [
+          "UpdateTrail",
+          "PutEventSelectors"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -42,6 +49,50 @@
           "cli": "aws cloudtrail put-event-selectors --trail-name <TRAIL_NAME> --event-selectors file://known-good-selectors.json",
           "reversible": true,
           "caution": "Confirm multi-region and global-service-event settings too."
+        }
+      ]
+    },
+    {
+      "id": "lake_ingestion_stopped",
+      "title": "CloudTrail Lake ingestion halted",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Pausing ingestion on an event data store stops new events flowing into CloudTrail Lake while the store and its trails still look healthy. It is the Lake-side equivalent of stopping a trail and blinds any detection that queries Lake.",
+      "hunt": {
+        "actions": [
+          "StopEventDataStoreIngestion"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Resume ingestion on the event data store",
+          "why": "Restarts capture of events into Lake that the pause cut off.",
+          "cli": "aws cloudtrail start-event-data-store-ingestion --event-data-store <EDS_ARN>",
+          "reversible": true,
+          "caution": "Activity during the pause window was never ingested and cannot be back-filled."
+        }
+      ]
+    },
+    {
+      "id": "lake_store_narrowed",
+      "title": "Event data store retention or selectors narrowed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Editing an event data store to shorten its retention period or rewrite its advanced selectors can expire history early or exclude the attacker's activity, mirroring trail-selector tampering on the Lake side.",
+      "hunt": {
+        "actions": [
+          "UpdateEventDataStore"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the known-good event data store configuration",
+          "why": "Re-widens selectors and retention so the excluded activity is captured again.",
+          "cli": "aws cloudtrail update-event-data-store --event-data-store <EDS_ARN> --retention-period <DAYS> --advanced-event-selectors file://known-good-selectors.json",
+          "reversible": true,
+          "caution": "Events already aged out by a shortened retention cannot be recovered."
         }
       ]
     }

@@ -12,7 +12,11 @@
       "severity": "high",
       "rationale": "EKS access entries map an IAM principal to Kubernetes RBAC. Creating an access entry or associating an access policy can hand an attacker cluster-admin without touching aws-auth.",
       "hunt": {
-        "actions": ["CreateAccessEntry", "AssociateAccessPolicy", "UpdateAccessEntry"],
+        "actions": [
+          "CreateAccessEntry",
+          "AssociateAccessPolicy",
+          "UpdateAccessEntry"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,9 @@
       "severity": "high",
       "rationale": "UpdateClusterConfig can make the API server endpoint public or disable control-plane audit logging -- exposure and defense evasion in one call.",
       "hunt": {
-        "actions": ["UpdateClusterConfig"],
+        "actions": [
+          "UpdateClusterConfig"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -51,7 +57,10 @@
       "severity": "medium",
       "rationale": "Creating node groups or Fargate profiles adds compute an attacker can use for mining or to run workloads under the cluster's roles.",
       "hunt": {
-        "actions": ["CreateNodegroup", "CreateFargateProfile"],
+        "actions": [
+          "CreateNodegroup",
+          "CreateFargateProfile"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -61,6 +70,29 @@
           "cli": "aws eks delete-nodegroup --cluster-name <CLUSTER> --nodegroup-name <NODEGROUP> --region <REGION>",
           "reversible": false,
           "caution": "Confirm the compute is not a legitimate scale-out first."
+        }
+      ]
+    },
+    {
+      "id": "pod_identity_privesc",
+      "title": "Pod Identity association mapping a service account to an IAM role",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "An EKS Pod Identity association binds a Kubernetes service account to an IAM role, delivering that role's credentials to pods; a target role can chain into another account. An attacker who can reach the service account thereby gains the role's permissions. This is the service-account-to-IAM direction, distinct from access entries (IAM principal to RBAC).",
+      "hunt": {
+        "actions": [
+          "CreatePodIdentityAssociation",
+          "UpdatePodIdentityAssociation"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized Pod Identity association",
+          "why": "Stops pods using that service account from receiving the IAM role's credentials.",
+          "cli": "aws eks delete-pod-identity-association --cluster-name <CLUSTER> --association-id <ASSOCIATION_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the service-account/role mapping is not a legitimate workload binding; note any targetRoleArn for cross-account follow-up."
         }
       ]
     }

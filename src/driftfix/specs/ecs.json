@@ -12,7 +12,11 @@
       "severity": "high",
       "rationale": "Registering a task definition with an attacker image/command and running it executes code under the task role -- crypto-mining or task-role credential theft via the task metadata endpoint.",
       "hunt": {
-        "actions": ["RegisterTaskDefinition", "RunTask", "StartTask"],
+        "actions": [
+          "RegisterTaskDefinition",
+          "RunTask",
+          "StartTask"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,10 @@
       "severity": "medium",
       "rationale": "Creating or updating a service keeps attacker containers running and self-healing -- persistence through the scheduler.",
       "hunt": {
-        "actions": ["CreateService", "UpdateService"],
+        "actions": [
+          "CreateService",
+          "UpdateService"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -41,6 +48,28 @@
           "why": "Stops the scheduler from re-launching attacker containers.",
           "cli": "aws ecs update-service --cluster <CLUSTER> --service <SERVICE> --desired-count 0 --region <REGION>",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "interactive_command_execution",
+      "title": "Interactive command run inside a container (ECS Exec)",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "ECS Exec runs an operator-supplied command inside a running container, giving hands-on-keyboard access under the task role and its network position. Abuse yields command execution without changing the task definition or image.",
+      "hunt": {
+        "actions": [
+          "ExecuteCommand"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the task to terminate the session and disable Exec on the service",
+          "why": "Kills the live interactive session and stops new sessions being opened.",
+          "cli": "aws ecs stop-task --cluster <CLUSTER> --task <TASK_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Preserve any ECS Exec session logs (CloudWatch/S3) first if logging is configured; also set enableExecuteCommand=false on the owning service so it is not re-enabled."
         }
       ]
     }

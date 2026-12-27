@@ -12,7 +12,9 @@
       "severity": "high",
       "rationale": "ChangeResourceRecordSets can repoint A/CNAME/MX/NS records to attacker infrastructure -- traffic redirection, mail interception, or subdomain takeover.",
       "hunt": {
-        "actions": ["ChangeResourceRecordSets"],
+        "actions": [
+          "ChangeResourceRecordSets"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +34,11 @@
       "severity": "medium",
       "rationale": "Creating or deleting hosted zones, or associating a zone with another VPC, can hijack name resolution or split-horizon DNS for a domain.",
       "hunt": {
-        "actions": ["CreateHostedZone", "DeleteHostedZone", "AssociateVPCWithHostedZone"],
+        "actions": [
+          "CreateHostedZone",
+          "DeleteHostedZone",
+          "AssociateVPCWithHostedZone"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -41,6 +47,75 @@
           "why": "Confirms whether the zone action was authorized and restores resolution.",
           "cli": "# Review the caller and zone in the finding; disassociate rogue VPCs or recreate the zone",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "dnssec_tampering",
+      "title": "DNSSEC disabled / key-signing key deactivated or deleted",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Disabling DNSSEC signing for a hosted zone, or deactivating/deleting its key-signing key, strips the integrity protection that lets resolvers detect forged answers -- clearing the way for DNS spoofing/cache-poisoning against the domain and acting as defense evasion ahead of a record-tampering attack.",
+      "hunt": {
+        "actions": [
+          "DisableHostedZoneDNSSEC",
+          "DeactivateKeySigningKey",
+          "DeleteKeySigningKey"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable DNSSEC signing and restore the key-signing key",
+          "why": "Restores origin-authentication of DNS answers for the zone.",
+          "cli": "aws route53 enable-hosted-zone-dnssec --hosted-zone-id <ZONE_ID>",
+          "reversible": true,
+          "caution": "Confirm the KSK still exists; a deleted KSK must be recreated (create-key-signing-key) and the DS record re-published at the parent before re-enabling."
+        }
+      ]
+    },
+    {
+      "id": "query_logging_disabled",
+      "title": "DNS query logging configuration deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting a hosted zone's query-logging configuration stops Route 53 from recording the DNS queries it answers, removing a source of visibility into resolution activity -- a defense-evasion move that blinds hunting for malicious lookups.",
+      "hunt": {
+        "actions": [
+          "DeleteQueryLoggingConfig"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Recreate the query-logging configuration",
+          "why": "Resumes capture of DNS queries for the zone to CloudWatch Logs.",
+          "cli": "aws route53 create-query-logging-config --hosted-zone-id <ZONE_ID> --cloud-watch-logs-log-group-arn <LOG_GROUP_ARN>",
+          "reversible": true,
+          "caution": "Query logs generated before deletion are not recoverable; preserve the destination log group for evidence."
+        }
+      ]
+    },
+    {
+      "id": "traffic_policy_routing",
+      "title": "Traffic policy created / instantiated into a zone",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "A traffic policy plus a traffic-policy instance materializes DNS records into a hosted zone from a policy document -- an alternative routing mechanism, distinct from direct record edits, that an actor can use to redirect a domain's traffic (e.g. weighted/geo rules pointing at attacker endpoints) in a less-scrutinized code path.",
+      "hunt": {
+        "actions": [
+          "CreateTrafficPolicy",
+          "CreateTrafficPolicyInstance"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the rogue traffic-policy instance and restore known-good records",
+          "why": "Removing the instance withdraws the records it created and returns resolution to the intended targets.",
+          "cli": "aws route53 delete-traffic-policy-instance --id <TRAFFIC_POLICY_INSTANCE_ID>",
+          "reversible": true,
+          "caution": "Capture the policy document and instance config first; confirm no legitimate routing depends on it."
         }
       ]
     }

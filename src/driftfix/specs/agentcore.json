@@ -12,7 +12,12 @@
       "severity": "critical",
       "rationale": "CreateAgentRuntime (management, logged by default) records the execution roleArn and container image URI. An attacker who can create a runtime from their own image and pass a role runs code with that role's permissions -- execution and persistence in one call.",
       "hunt": {
-        "actions": ["CreateAgentRuntime", "CreateAgentRuntimeEndpoint", "CreateGateway", "UpdateAgentRuntime"],
+        "actions": [
+          "CreateAgentRuntime",
+          "CreateAgentRuntimeEndpoint",
+          "CreateGateway",
+          "UpdateAgentRuntime"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -33,7 +38,13 @@
       "log_source": "data",
       "rationale": "InvokeAgentRuntime and the command / command-shell variants drive the agent (and can run commands) under its role. These are data events, so a quiet result means invocation logging is off, not that the agent was idle.",
       "hunt": {
-        "actions": ["InvokeAgentRuntime", "InvokeAgentRuntimeCommand", "InvokeAgentRuntimeCommandShell", "InvokeGateway", "InvokeWebSearch"],
+        "actions": [
+          "InvokeAgentRuntime",
+          "InvokeAgentRuntimeCommand",
+          "InvokeAgentRuntimeCommandShell",
+          "InvokeGateway",
+          "InvokeWebSearch"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -43,6 +54,97 @@
           "cli": "# Remove bedrock-agentcore:InvokeAgentRuntime and the other Invoke* actions on the runtime from the principal's policy",
           "reversible": true,
           "caution": "Invocations are data events -- visible only if AgentCore data-event logging is enabled; read them from the trail's S3 destination, not Event history."
+        }
+      ]
+    },
+    {
+      "id": "credential_provider_setup",
+      "title": "Agent identity / credential provider created",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "AgentCore Identity credential providers and workload identities store the API keys / OAuth tokens an agent uses to reach external services. Creating one lets an attacker wire the agent to attacker-controlled credentials or stage stored secrets -- credential access and persistence.",
+      "hunt": {
+        "actions": [
+          "CreateApiKeyCredentialProvider",
+          "CreateOauth2CredentialProvider",
+          "CreateWorkloadIdentity"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized credential provider / workload identity",
+          "why": "Removes stored credentials the agent could use and the identity binding the attacker created.",
+          "cli": "aws bedrock-agentcore-control delete-api-key-credential-provider --name <PROVIDER_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the provider name and any referenced secret ARN first; rotate the underlying external credential."
+        }
+      ]
+    },
+    {
+      "id": "sandbox_code_execution",
+      "title": "Code interpreter / browser sandbox created",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "CreateCodeInterpreter and CreateBrowser provision sandboxes the agent uses to run code and browse the web under a configured role. A custom one with weak network settings is a direct arbitrary-code-execution and data-egress primitive.",
+      "hunt": {
+        "actions": [
+          "CreateCodeInterpreter",
+          "CreateBrowser"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the attacker-created sandbox and review its network/role settings",
+          "why": "Removes the code-execution / web-egress capability.",
+          "cli": "aws bedrock-agentcore-control delete-code-interpreter --code-interpreter-id <ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Record the sandbox's network configuration and execution role before deletion."
+        }
+      ]
+    },
+    {
+      "id": "gateway_target_expansion",
+      "title": "Gateway target added",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "CreateGatewayTarget attaches a new tool/backend to an AgentCore gateway, expanding what the agent can invoke or reach. Adding an attacker-chosen target widens the agent's blast radius and can route calls to attacker infrastructure.",
+      "hunt": {
+        "actions": [
+          "CreateGatewayTarget"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized gateway target",
+          "why": "Removes the added tool/backend from the gateway.",
+          "cli": "aws bedrock-agentcore-control delete-gateway-target --gateway-identifier <GATEWAY_ID> --target-id <TARGET_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the target's endpoint/credential configuration for evidence."
+        }
+      ]
+    },
+    {
+      "id": "agent_memory_seed",
+      "title": "Agent memory store created",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "CreateMemory establishes a persistent memory store the agent reads on later runs. An attacker-created or seeded store can hold durable instructions/context that influence the agent across invocations -- a persistence and prompt-injection vector.",
+      "hunt": {
+        "actions": [
+          "CreateMemory"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized memory store after capturing its contents",
+          "why": "Removes persistent context the attacker planted for the agent to read.",
+          "cli": "aws bedrock-agentcore-control delete-memory --memory-id <MEMORY_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Export/record stored memory records for evidence before deleting."
         }
       ]
     }

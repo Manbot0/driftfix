@@ -12,7 +12,9 @@
       "severity": "high",
       "rationale": "ExportCertificate returns the certificate chain and the private key (for ACM private-CA-issued certificates) -- direct key-material exfiltration enabling impersonation / interception.",
       "hunt": {
-        "actions": ["ExportCertificate"],
+        "actions": [
+          "ExportCertificate"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +34,11 @@
       "severity": "medium",
       "rationale": "Requesting or importing a certificate for an attacker domain supports interception/phishing; deleting a certificate in use disrupts TLS for a service.",
       "hunt": {
-        "actions": ["RequestCertificate", "ImportCertificate", "DeleteCertificate"],
+        "actions": [
+          "RequestCertificate",
+          "ImportCertificate",
+          "DeleteCertificate"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -41,6 +47,28 @@
           "why": "Confirms whether the request/import/delete was legitimate and what relies on it.",
           "cli": "aws acm describe-certificate --certificate-arn <CERT_ARN> --region <REGION>",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "transparency_logging_disabled",
+      "title": "Certificate transparency logging disabled",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Opting a certificate out of certificate transparency logging keeps newly issued certs out of the public CT logs, so domain-monitoring and detection that watch those logs never see an attacker-requested certificate.",
+      "hunt": {
+        "actions": [
+          "UpdateCertificateOptions"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable transparency logging on the certificate",
+          "why": "Returns issuance of the certificate to the public CT logs that monitoring relies on.",
+          "cli": "aws acm update-certificate-options --certificate-arn <CERT_ARN> --options CertificateTransparencyLoggingPreference=ENABLED --region <REGION>",
+          "reversible": true,
+          "caution": "Logging preference can only be set while the certificate is within its first few days of issuance."
         }
       ]
     }

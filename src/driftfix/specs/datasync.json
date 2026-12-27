@@ -13,8 +13,13 @@
       "rationale": "Creating a location (especially an S3/SMB/NFS/object destination the attacker controls) plus a task, then StartTaskExecution, copies large volumes of data out of the account. This is a documented DataSync exfiltration technique.",
       "hunt": {
         "actions": [
-          "CreateLocationS3", "CreateLocationSmb", "CreateLocationNfs",
-          "CreateLocationObjectStorage", "CreateTask", "StartTaskExecution", "UpdateTask"
+          "CreateLocationS3",
+          "CreateLocationSmb",
+          "CreateLocationNfs",
+          "CreateLocationObjectStorage",
+          "CreateTask",
+          "StartTaskExecution",
+          "UpdateTask"
         ],
         "mode": "any"
       },
@@ -31,6 +36,31 @@
           "why": "Removes the destination the data was being copied to.",
           "cli": "aws datasync delete-location --location-arn <LOCATION_ARN> --region <REGION>",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "location_repointed",
+      "title": "Existing transfer location repointed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Updating an existing location's settings (S3 bucket/role, or a self-managed object-storage server and its credentials) repoints an already-trusted, scheduled task's source or destination at attacker-controlled storage. This exfiltrates data by reusing legitimate tasks and avoids the new-location/new-task creation that the baseline exfiltration scenario looks for.",
+      "hunt": {
+        "actions": [
+          "UpdateLocationS3",
+          "UpdateLocationSmb",
+          "UpdateLocationNfs",
+          "UpdateLocationObjectStorage"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and restore the altered location configuration",
+          "why": "Returns the task's endpoint to the known-good bucket/server so data stops flowing to the attacker.",
+          "cli": "aws datasync describe-location-s3 --location-arn <LOCATION_ARN> --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the current (attacker) location settings for evidence before restoring; also check tasks referencing the location for executions that already ran."
         }
       ]
     }

@@ -12,7 +12,10 @@
       "severity": "high",
       "rationale": "Creating or updating a distribution can change its origin (traffic hijack), detach a WAF, or turn off access logging -- all via the distribution config in one call.",
       "hunt": {
-        "actions": ["CreateDistribution", "UpdateDistribution"],
+        "actions": [
+          "CreateDistribution",
+          "UpdateDistribution"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +35,9 @@
       "severity": "medium",
       "rationale": "Deleting a distribution takes a delivery endpoint offline -- a disruption signal when unexpected.",
       "hunt": {
-        "actions": ["DeleteDistribution"],
+        "actions": [
+          "DeleteDistribution"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -41,6 +46,55 @@
           "why": "Confirms authorization; the endpoint must be recreated from its prior config.",
           "cli": "# Review the caller in the finding; recreate the distribution from version-controlled config",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "edge_function_injection",
+      "title": "CloudFront Function code created / updated / published",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "CloudFront Functions run on viewer requests/responses at every edge location. An actor who creates, edits, then publishes a function can inject code that silently redirects viewers, rewrites requests, or skims request data before it reaches the origin -- edge-resident persistence and in-path interception. (Binding the function to a distribution is a separate UpdateDistribution call, already covered; this family is the code lifecycle itself.)",
+      "hunt": {
+        "actions": [
+          "CreateFunction",
+          "UpdateFunction",
+          "PublishFunction"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Capture the function code, then remove the live association and delete the rogue function",
+          "why": "Detaching the function from the distribution and deleting it stops the injected code from running at the edge.",
+          "cli": "aws cloudfront delete-function --name <FUNCTION_NAME> --if-match <ETAG>",
+          "reversible": false,
+          "caution": "Export the function code (get-function) and note which distributions reference it before deleting; the function must be disassociated via update-distribution first."
+        }
+      ]
+    },
+    {
+      "id": "signed_access_trust_tampering",
+      "title": "Trusted public key / key group created or changed",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "CloudFront validates signed URLs and signed cookies against the public keys registered in key groups. Registering an attacker-held public key, or adding one to a trusted key group, lets the actor mint their own valid signed URLs/cookies and bypass the distribution's private-content restrictions.",
+      "hunt": {
+        "actions": [
+          "CreatePublicKey",
+          "UpdatePublicKey",
+          "CreateKeyGroup",
+          "UpdateKeyGroup"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove the attacker's public key from trusted key groups and delete it",
+          "why": "Signed URLs/cookies minted with that key stop validating once it is no longer trusted.",
+          "cli": "aws cloudfront delete-public-key --id <PUBLIC_KEY_ID> --if-match <ETAG>",
+          "reversible": false,
+          "caution": "Confirm the key is not legitimately in use; update-key-group to drop it from any key group before deletion, and capture current configs/ETags for evidence."
         }
       ]
     }

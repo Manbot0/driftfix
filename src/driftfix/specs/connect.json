@@ -13,8 +13,11 @@
       "rationale": "Driving outbound voice/chat/task contacts, or claiming new phone numbers, is the toll-fraud pattern -- it turns the contact center into a billing-abuse and premium-rate-fraud engine.",
       "hunt": {
         "actions": [
-          "StartOutboundVoiceContact", "StartOutboundChatContact", "StartTaskContact",
-          "ClaimPhoneNumber", "AssociatePhoneNumberContactFlow"
+          "StartOutboundVoiceContact",
+          "StartOutboundChatContact",
+          "StartTaskContact",
+          "ClaimPhoneNumber",
+          "AssociatePhoneNumberContactFlow"
         ],
         "mode": "any"
       },
@@ -35,7 +38,12 @@
       "severity": "medium",
       "rationale": "Creating users or editing security profiles can plant a rogue agent/admin in the contact center with access to contact data and recordings.",
       "hunt": {
-        "actions": ["CreateUser", "UpdateUserSecurityProfiles", "CreateSecurityProfile", "UpdateSecurityProfile"],
+        "actions": [
+          "CreateUser",
+          "UpdateUserSecurityProfiles",
+          "CreateSecurityProfile",
+          "UpdateSecurityProfile"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -44,6 +52,77 @@
           "why": "Removes the planted access to contacts and recordings.",
           "cli": "aws connect delete-user --instance-id <INSTANCE_ID> --user-id <USER_ID> --region <REGION>",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "contact_flow_tampering",
+      "title": "Contact flow / flow module content created or changed",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Contact flows are the IVR logic callers traverse. Creating or rewriting flow (or flow-module) content can insert a step that captures caller-entered DTMF (card/PIN/account numbers), reroutes contacts to attacker-controlled destinations, or invokes an attacker Lambda -- in-path capture and redirection of contact data.",
+      "hunt": {
+        "actions": [
+          "CreateContactFlow",
+          "UpdateContactFlowContent",
+          "UpdateContactFlowModuleContent"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the known-good contact flow content",
+          "why": "Removes the injected capture/redirect logic from the caller path.",
+          "cli": "aws connect update-contact-flow-content --instance-id <INSTANCE_ID> --contact-flow-id <CONTACT_FLOW_ID> --content file://known-good-flow.json --region <REGION>",
+          "reversible": true,
+          "caution": "Export the current flow content for evidence before overwriting; review for references to unexpected Lambdas or phone numbers."
+        }
+      ]
+    },
+    {
+      "id": "recording_storage_tampering",
+      "title": "Instance storage config associated / updated / removed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Instance storage configs control where call recordings, chat transcripts, and contact-trace records land. Repointing them (associate/update) can divert recordings/transcripts to attacker-owned storage for exfiltration, while removing the association (disassociate) destroys the evidence trail -- data theft or anti-forensics.",
+      "hunt": {
+        "actions": [
+          "AssociateInstanceStorageConfig",
+          "UpdateInstanceStorageConfig",
+          "DisassociateInstanceStorageConfig"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the storage config to the organization-owned destination",
+          "why": "Returns recordings/transcripts/CTRs to controlled storage and stops diversion.",
+          "cli": "aws connect update-instance-storage-config --instance-id <INSTANCE_ID> --association-id <ASSOCIATION_ID> --resource-type <RESOURCE_TYPE> --storage-config file://known-good-storage.json --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the current storage config (bucket/KMS key) for evidence; check whether data already landed in an attacker bucket."
+        }
+      ]
+    },
+    {
+      "id": "external_integration_wiring",
+      "title": "Lambda function / external integration associated",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Associating a Lambda function or creating an integration association wires external code/services into the Connect instance. A rogue association gives an actor a hook to pull contact data out of flows or drive instance behaviour from outside.",
+      "hunt": {
+        "actions": [
+          "AssociateLambdaFunction",
+          "CreateIntegrationAssociation"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Disassociate the rogue Lambda / integration",
+          "why": "Cuts the external code path into the contact center.",
+          "cli": "aws connect disassociate-lambda-function --instance-id <INSTANCE_ID> --function-arn <FUNCTION_ARN> --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the integration is not legitimate; record the function ARN / integration target for the case first."
         }
       ]
     }

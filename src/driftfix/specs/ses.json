@@ -14,12 +14,18 @@
       "rationale": "Compromised credentials sending spam or phishing on the account's SES reputation. The behaviour is the send volume. Requires SES data-event logging to be visible.",
       "hunt": {
         "actions": [
-          "SendEmail", "SendRawEmail", "SendTemplatedEmail",
-          "SendBulkEmail", "SendBulkTemplatedEmail", "SendCustomVerificationEmail"
+          "SendEmail",
+          "SendRawEmail",
+          "SendTemplatedEmail",
+          "SendBulkEmail",
+          "SendBulkTemplatedEmail",
+          "SendCustomVerificationEmail"
         ],
         "mode": "any"
       },
-      "references": ["https://docs.aws.amazon.com/ses/latest/dg/logging-using-cloudtrail.html"],
+      "references": [
+        "https://docs.aws.amazon.com/ses/latest/dg/logging-using-cloudtrail.html"
+      ],
       "containment": [
         {
           "action": "Pause account-level sending",
@@ -38,8 +44,11 @@
       "rationale": "Verifying new email/domain identities lets an attacker send as addresses they control, often ahead of a phishing campaign.",
       "hunt": {
         "actions": [
-          "VerifyEmailIdentity", "VerifyDomainIdentity", "VerifyDomainDkim",
-          "CreateEmailIdentity", "PutEmailIdentityMailFromAttributes"
+          "VerifyEmailIdentity",
+          "VerifyDomainIdentity",
+          "VerifyDomainDkim",
+          "CreateEmailIdentity",
+          "PutEmailIdentityMailFromAttributes"
         ],
         "mode": "any"
       },
@@ -61,9 +70,12 @@
       "rationale": "Toggling account sending, changing configuration-set sending options, or clearing the suppression list removes guardrails that would otherwise throttle or block abusive mail.",
       "hunt": {
         "actions": [
-          "UpdateAccountSendingEnabled", "PutAccountSendingAttributes",
-          "PutConfigurationSetSendingOptions", "UpdateConfigurationSetSendingEnabled",
-          "DeleteSuppressedDestination", "PutAccountDetails"
+          "UpdateAccountSendingEnabled",
+          "PutAccountSendingAttributes",
+          "PutConfigurationSetSendingOptions",
+          "UpdateConfigurationSetSendingEnabled",
+          "DeleteSuppressedDestination",
+          "PutAccountDetails"
         ],
         "mode": "any"
       },
@@ -74,6 +86,54 @@
           "cli": "aws sesv2 put-account-sending-attributes --sending-enabled",
           "reversible": true,
           "caution": "Only re-enable sending once the abusing credential is contained."
+        }
+      ]
+    },
+    {
+      "id": "inbound_receipt_rule_interception",
+      "title": "Inbound mail receipt rule created / activated",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "For a domain where SES receives inbound mail, creating a receipt rule (and making its rule set active) can silently copy or divert incoming messages to attacker-controlled S3, SNS or Lambda. This intercepts sensitive inbound mail such as password-reset and MFA messages and leaves a durable persistence foothold.",
+      "hunt": {
+        "actions": [
+          "CreateReceiptRule",
+          "CreateReceiptRuleSet",
+          "SetActiveReceiptRuleSet",
+          "UpdateReceiptRule"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Capture then remove the rogue receipt rule",
+          "why": "Stops inbound mail being copied/diverted to the attacker destination.",
+          "cli": "aws ses delete-receipt-rule --rule-set-name <RULE_SET_NAME> --rule-name <RULE_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Record the rule's actions (the S3 bucket / SNS topic / Lambda it copied mail to) for evidence before deleting; reverting the active rule set with set-active-receipt-rule-set may also be needed."
+        }
+      ]
+    },
+    {
+      "id": "identity_sending_authorization_policy",
+      "title": "Sending-authorization policy added to identity",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Attaching a sending-authorization policy to a verified email/domain identity grants another principal or account permission to send email as that identity. An attacker uses this to abuse the victim's already-verified domain and its reputation cross-account, without having to verify a new identity of their own.",
+      "hunt": {
+        "actions": [
+          "PutIdentityPolicy",
+          "CreateEmailIdentityPolicy"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized sending-authorization policy",
+          "why": "Revokes the external principal's permission to send as the verified identity.",
+          "cli": "aws ses delete-identity-policy --identity <IDENTITY> --policy-name <POLICY_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the policy is not a legitimate delegation before removing; capture its JSON (which principal it authorized) first."
         }
       ]
     }

@@ -12,7 +12,12 @@
       "severity": "high",
       "rationale": "Stolen credentials invoking foundation models to run up cost or exfiltrate model access. The behaviour is the invocation itself; these are management events, visible without data-event logging.",
       "hunt": {
-        "actions": ["InvokeModel", "InvokeModelWithResponseStream", "Converse", "ConverseStream"],
+        "actions": [
+          "InvokeModel",
+          "InvokeModelWithResponseStream",
+          "Converse",
+          "ConverseStream"
+        ],
         "mode": "any"
       },
       "references": [
@@ -36,10 +41,16 @@
       "severity": "medium",
       "rationale": "Listing models and reading logging configuration is how an attacker checks what a stolen key can reach before invoking. Often paired with InvokeModel calls failing AccessDenied/ValidationException.",
       "hunt": {
-        "actions": ["ListFoundationModels", "GetFoundationModelAvailability", "GetModelInvocationLoggingConfiguration"],
+        "actions": [
+          "ListFoundationModels",
+          "GetFoundationModelAvailability",
+          "GetModelInvocationLoggingConfiguration"
+        ],
         "mode": "any"
       },
-      "references": ["https://builder.aws.com/content/3LvcGZrAs5DvzXCo4dY4RYpY5Xp"],
+      "references": [
+        "https://builder.aws.com/content/3LvcGZrAs5DvzXCo4dY4RYpY5Xp"
+      ],
       "containment": [
         {
           "action": "Review the enumerating principal; deactivate if unexpected",
@@ -56,7 +67,10 @@
       "severity": "high",
       "rationale": "Deleting or changing model-invocation logging hides prompts, responses, and invocation volume -- defense evasion that corresponds to GuardDuty DefenseEvasion:IAMUser/BedrockLoggingDisabled.",
       "hunt": {
-        "actions": ["DeleteModelInvocationLoggingConfiguration", "PutModelInvocationLoggingConfiguration"],
+        "actions": [
+          "DeleteModelInvocationLoggingConfiguration",
+          "PutModelInvocationLoggingConfiguration"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -76,7 +90,11 @@
       "severity": "medium",
       "rationale": "Requesting or accepting model-access agreements broadens which models a stolen credential can invoke, extending LLMjacking to more (and costlier) models.",
       "hunt": {
-        "actions": ["CreateFoundationModelAgreement", "PutFoundationModelEntitlement", "PutUseCaseForModelAccess"],
+        "actions": [
+          "CreateFoundationModelAgreement",
+          "PutFoundationModelEntitlement",
+          "PutUseCaseForModelAccess"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -86,6 +104,96 @@
           "cli": "aws bedrock delete-foundation-model-agreement --model-id <MODEL_ID>",
           "reversible": true,
           "caution": "Confirm the grant is not a legitimate onboarding before revoking."
+        }
+      ]
+    },
+    {
+      "id": "guardrail_tampering",
+      "title": "Guardrail deleted / modified",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting or loosening a Bedrock guardrail strips the content/topic filters an organization placed on model use, removing a safety and audit control so a stolen credential can drive models without restriction -- defense evasion.",
+      "hunt": {
+        "actions": [
+          "DeleteGuardrail",
+          "UpdateGuardrail"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and restore the guardrail from a known-good definition",
+          "why": "Re-imposes the filtering the attacker removed.",
+          "cli": "aws bedrock create-guardrail --cli-input-json file://known-good-guardrail.json --region <REGION>",
+          "reversible": false,
+          "caution": "A deleted guardrail cannot be un-deleted -- recreate it; restrict bedrock:DeleteGuardrail/UpdateGuardrail to a security role."
+        }
+      ]
+    },
+    {
+      "id": "batch_inference_exfil",
+      "title": "Batch model-invocation job created",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "CreateModelInvocationJob runs bulk inference reading inputs from and writing outputs to S3 under a passed role. It is both a high-volume cost vector and a way to move data through Bedrock to an attacker-chosen bucket, away from the per-call invocation path.",
+      "hunt": {
+        "actions": [
+          "CreateModelInvocationJob"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the batch job and review its input/output S3 locations and role",
+          "why": "Halts billable bulk inference and any data movement to attacker buckets.",
+          "cli": "aws bedrock stop-model-invocation-job --job-identifier <JOB_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the job's inputDataConfig/outputDataConfig buckets for evidence."
+        }
+      ]
+    },
+    {
+      "id": "provisioned_throughput_cost",
+      "title": "Provisioned model throughput purchased",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "CreateProvisionedModelThroughput commits paid, dedicated model capacity that can carry a term commitment -- a direct financial-impact action a compromised credential can take, distinct from pay-per-call LLMjacking.",
+      "hunt": {
+        "actions": [
+          "CreateProvisionedModelThroughput"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized provisioned throughput",
+          "why": "Stops ongoing charges for dedicated capacity the attacker purchased.",
+          "cli": "aws bedrock delete-provisioned-model-throughput --provisioned-model-id <PROVISIONED_MODEL_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Throughput bought with a term commitment may not be fully refundable -- check the commitment before and after deletion."
+        }
+      ]
+    },
+    {
+      "id": "custom_model_jobs",
+      "title": "Model customization / import job created",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "CreateModelCustomizationJob and CreateModelImportJob run jobs that read training/model artifacts from S3 under a passed role and write a new model -- a path to exercise that role against S3 and to stage attacker-controlled model artifacts.",
+      "hunt": {
+        "actions": [
+          "CreateModelCustomizationJob",
+          "CreateModelImportJob"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the job and review its S3 data config and passed role",
+          "why": "Halts the job and surfaces which role/buckets it used.",
+          "cli": "aws bedrock stop-model-customization-job --job-identifier <JOB_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Review the iam:PassRole grant that allowed the job's service role."
         }
       ]
     }

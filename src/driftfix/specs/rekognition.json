@@ -12,7 +12,12 @@
       "severity": "medium",
       "rationale": "Creating a collection and indexing or searching faces enables identifying/tracking individuals. Unexpected collection activity is a privacy-abuse and data-misuse signal.",
       "hunt": {
-        "actions": ["CreateCollection", "IndexFaces", "SearchFacesByImage", "SearchUsersByImage"],
+        "actions": [
+          "CreateCollection",
+          "IndexFaces",
+          "SearchFacesByImage",
+          "SearchUsersByImage"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +37,10 @@
       "severity": "medium",
       "rationale": "A stream processor runs face/label detection over a live Kinesis video stream -- standing one up unexpectedly points at unauthorized surveillance.",
       "hunt": {
-        "actions": ["CreateStreamProcessor", "StartStreamProcessor"],
+        "actions": [
+          "CreateStreamProcessor",
+          "StartStreamProcessor"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -41,6 +49,31 @@
           "why": "Ends the unauthorized real-time analysis.",
           "cli": "aws rekognition delete-stream-processor --name <PROCESSOR_NAME> --region <REGION>",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "face_data_destruction",
+      "title": "Face collection data destroyed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting a collection, deleting indexed faces/users, or breaking user-to-face associations destroys stored biometric data irreversibly. Unexpected deletion is a destruction/availability signal and can be anti-forensic cleanup after a collection was misused for tracking.",
+      "hunt": {
+        "actions": [
+          "DeleteCollection",
+          "DeleteFaces",
+          "DeleteUser",
+          "DisassociateFaces"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Preserve the deletion record and restrict Rekognition delete actions for the principal",
+          "why": "Face/collection data cannot be recovered once deleted, so the response is evidence preservation plus cutting the actor's ability to delete more.",
+          "cli": "# Capture the CloudTrail deletion events for evidence; remove rekognition Delete*/DisassociateFaces permissions from the principal",
+          "reversible": false,
+          "caution": "Deleted biometric vectors are unrecoverable; record collection/user IDs and sizes for the privacy/evidence file."
         }
       ]
     }

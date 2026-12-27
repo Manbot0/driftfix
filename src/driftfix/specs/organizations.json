@@ -12,7 +12,12 @@
       "severity": "critical",
       "rationale": "Detaching, editing, deleting, or disabling SCP policy types removes the guardrails that constrain every account in the org -- a prerequisite the attacker clears before broader abuse.",
       "hunt": {
-        "actions": ["DetachPolicy", "UpdatePolicy", "DeletePolicy", "DisablePolicyType"],
+        "actions": [
+          "DetachPolicy",
+          "UpdatePolicy",
+          "DeletePolicy",
+          "DisablePolicyType"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +37,10 @@
       "severity": "high",
       "rationale": "Registering a delegated administrator or enabling trusted service access hands an account control over an org-level service -- durable cross-account persistence.",
       "hunt": {
-        "actions": ["RegisterDelegatedAdministrator", "EnableAWSServiceAccess"],
+        "actions": [
+          "RegisterDelegatedAdministrator",
+          "EnableAWSServiceAccess"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -52,7 +60,11 @@
       "severity": "high",
       "rationale": "Creating or inviting an account can plant attacker-controlled infrastructure inside the org's trust boundary; removing one can detach it from governance.",
       "hunt": {
-        "actions": ["CreateAccount", "InviteAccountToOrganization", "RemoveAccountFromOrganization"],
+        "actions": [
+          "CreateAccount",
+          "InviteAccountToOrganization",
+          "RemoveAccountFromOrganization"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -61,6 +73,52 @@
           "why": "New/removed accounts change the org's trust boundary and need owner confirmation.",
           "cli": "# Review the caller and account in the finding; cancel invitations or quarantine the account",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "guardrail_evasion_via_ou_move",
+      "title": "Account moved to evade OU guardrails",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Moving an account into an organizational unit with weaker or no service control policies lets the attacker escape org-wide guardrails for that account without touching any policy -- defense evasion that complements SCP tampering.",
+      "hunt": {
+        "actions": [
+          "MoveAccount"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Move the account back to its governed OU",
+          "why": "Re-subjects the account to the SCPs it was moved out from under.",
+          "cli": "aws organizations move-account --account-id <ACCT> --source-parent-id <CURRENT_PARENT> --destination-parent-id <GOVERNED_OU>",
+          "reversible": true,
+          "caution": "Capture the account's current placement first for evidence."
+        }
+      ]
+    },
+    {
+      "id": "org_governance_teardown",
+      "title": "Organization / OU deleted or account detached",
+      "kind": "anomaly",
+      "severity": "critical",
+      "rationale": "Deleting the organization or an organizational unit, or a member account leaving on its own, dismantles the governance boundary and the SCPs attached through it -- large-scale destruction of guardrails or detachment of a resource from central control.",
+      "hunt": {
+        "actions": [
+          "DeleteOrganization",
+          "DeleteOrganizationalUnit",
+          "LeaveOrganization"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the change with the management-account owner and re-invite detached accounts",
+          "why": "Governance teardown is high-impact and often hard to undo; confirm intent and re-establish control.",
+          "cli": "aws organizations invite-account-to-organization --target Id=<ACCT>,Type=ACCOUNT",
+          "reversible": false,
+          "caution": "DeleteOrganization cannot be reversed; a left/removed account must re-accept an invitation and be re-placed under its OUs and SCPs."
         }
       ]
     }

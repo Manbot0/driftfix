@@ -12,7 +12,10 @@
       "severity": "high",
       "rationale": "GetFederationToken and GetSessionToken mint credentials that can outlive or launder the original key; a common step in extending access from a compromised long-term key.",
       "hunt": {
-        "actions": ["GetFederationToken", "GetSessionToken"],
+        "actions": [
+          "GetFederationToken",
+          "GetSessionToken"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -31,7 +34,10 @@
       "severity": "medium",
       "rationale": "AssumeRoleWithWebIdentity / AssumeRoleWithSAML use an external IdP trust. Unexpected use can mean a rogue IdP (see the IAM trust_tampering scenario) is being exercised.",
       "hunt": {
-        "actions": ["AssumeRoleWithWebIdentity", "AssumeRoleWithSAML"],
+        "actions": [
+          "AssumeRoleWithWebIdentity",
+          "AssumeRoleWithSAML"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -51,16 +57,43 @@
       "severity": "critical",
       "rationale": "sts:AssumeRoot grants short-term root access to a member account from the management account -- a powerful escalation path that should be rare and tightly scoped.",
       "hunt": {
-        "actions": ["AssumeRoot"],
+        "actions": [
+          "AssumeRoot"
+        ],
         "mode": "any"
       },
-      "references": ["https://www.elastic.co/security-labs/blog/exploring-aws-sts-assumeroot"],
+      "references": [
+        "https://www.elastic.co/security-labs/blog/exploring-aws-sts-assumeroot"
+      ],
       "containment": [
         {
           "action": "Investigate the management-account principal and scope",
           "why": "Root access to a member account is high-impact; confirm it was authorized and bounded.",
           "cli": "# Review the caller in the finding; restrict who may call sts:AssumeRoot via SCP",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "stolen_credential_recon",
+      "title": "Stolen credential validation / recon",
+      "kind": "anomaly",
+      "severity": "low",
+      "rationale": "GetCallerIdentity and GetAccessKeyInfo are a near-universal first move after a key is stolen: the attacker confirms which identity and account the credential belongs to before acting. A burst of these from an unexpected principal, IP, or user-agent is an early-stage signal.",
+      "hunt": {
+        "actions": [
+          "GetCallerIdentity",
+          "GetAccessKeyInfo"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the calling principal and deactivate the key if unexpected",
+          "why": "If the recon came from a leaked long-term key, disabling it stops the follow-on activity at the source.",
+          "cli": "aws iam update-access-key --access-key-id <KEY_ID> --user-name <USER> --status Inactive",
+          "reversible": true,
+          "caution": "These calls are also extremely common in normal automation; triage by principal/source before acting."
         }
       ]
     }

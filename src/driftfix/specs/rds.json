@@ -12,7 +12,10 @@
       "severity": "critical",
       "rationale": "Modifying a snapshot attribute to add another account (or 'all') lets an attacker restore your entire database elsewhere -- full data exfiltration without reading a single row.",
       "hunt": {
-        "actions": ["ModifyDBSnapshotAttribute", "ModifyDBClusterSnapshotAttribute"],
+        "actions": [
+          "ModifyDBSnapshotAttribute",
+          "ModifyDBClusterSnapshotAttribute"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,8 +35,10 @@
       "rationale": "Making an instance publicly accessible, or restoring a snapshot into a new (attacker-reachable) instance, exposes the data to the internet.",
       "hunt": {
         "actions": [
-          "ModifyDBInstance", "CreateDBInstance",
-          "RestoreDBInstanceFromDBSnapshot", "RestoreDBClusterFromSnapshot"
+          "ModifyDBInstance",
+          "CreateDBInstance",
+          "RestoreDBInstanceFromDBSnapshot",
+          "RestoreDBClusterFromSnapshot"
         ],
         "mode": "any"
       },
@@ -54,7 +59,12 @@
       "severity": "high",
       "rationale": "Deleting (especially skipping the final snapshot) or stopping databases is a destruction / extortion signal.",
       "hunt": {
-        "actions": ["DeleteDBInstance", "DeleteDBCluster", "StopDBInstance", "StopDBCluster"],
+        "actions": [
+          "DeleteDBInstance",
+          "DeleteDBCluster",
+          "StopDBInstance",
+          "StopDBCluster"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -64,6 +74,75 @@
           "cli": "aws rds start-db-instance --db-instance-identifier <DB_ID> --region <REGION>",
           "reversible": true,
           "caution": "If deleted with SkipFinalSnapshot, only prior automated/manual snapshots can recover it."
+        }
+      ]
+    },
+    {
+      "id": "snapshot_staging",
+      "title": "Manual DB snapshot created",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Creating a manual snapshot of an instance or cluster stages a full point-in-time copy of the database. It is the common precursor to exfiltration by sharing the snapshot externally or copying it to another Region/account.",
+      "hunt": {
+        "actions": [
+          "CreateDBSnapshot",
+          "CreateDBClusterSnapshot"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the snapshot and its sharing; delete if unauthorized",
+          "why": "Removes an attacker-staged copy before it can be shared or restored elsewhere.",
+          "cli": "aws rds delete-db-snapshot --db-snapshot-identifier <SNAPSHOT_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Check snapshot attributes for external account/'all' sharing first; for a cluster snapshot use delete-db-cluster-snapshot."
+        }
+      ]
+    },
+    {
+      "id": "copy_restored",
+      "title": "Database copy restored or read replica created",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Restoring an instance or cluster to a point in time, or creating a read replica, provisions a new readable copy of the database that the attacker can place in an environment they control (and optionally make public). This is data exfiltration without reading rows through the application.",
+      "hunt": {
+        "actions": [
+          "RestoreDBInstanceToPointInTime",
+          "RestoreDBClusterToPointInTime",
+          "CreateDBInstanceReadReplica"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and delete the unauthorized copy / replica",
+          "why": "Removes the attacker-provisioned readable copy of the database.",
+          "cli": "aws rds delete-db-instance --db-instance-identifier <COPY_DB_ID> --skip-final-snapshot --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm it is attacker-created and not a legitimate restore/replica; check whether it was made publicly accessible and in which Region before deleting."
+        }
+      ]
+    },
+    {
+      "id": "monitoring_tampering",
+      "title": "RDS event subscription deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting an RDS event subscription removes notifications for instance/cluster/snapshot events, blinding the owner to subsequent attacker actions such as snapshots, restores or deletions. It is a defense-evasion step.",
+      "hunt": {
+        "actions": [
+          "DeleteEventSubscription"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Recreate the event subscription",
+          "why": "Restores the detective notification path the attacker removed.",
+          "cli": "aws rds create-event-subscription --subscription-name <NAME> --sns-topic-arn <TOPIC_ARN> --source-type db-instance --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the original subscription's sources/event categories from CloudTrail or config history."
         }
       ]
     }

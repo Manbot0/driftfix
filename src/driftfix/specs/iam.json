@@ -12,9 +12,14 @@
       "rationale": "Attaching managed policies, writing inline policies, publishing and defaulting a new policy version, or adding a principal to a group all grant standing privilege. The behaviour is the grant, independent of which policy or principal.",
       "hunt": {
         "actions": [
-          "AttachUserPolicy", "AttachRolePolicy", "AttachGroupPolicy",
-          "PutUserPolicy", "PutRolePolicy", "PutGroupPolicy",
-          "CreatePolicyVersion", "SetDefaultPolicyVersion",
+          "AttachUserPolicy",
+          "AttachRolePolicy",
+          "AttachGroupPolicy",
+          "PutUserPolicy",
+          "PutRolePolicy",
+          "PutGroupPolicy",
+          "CreatePolicyVersion",
+          "SetDefaultPolicyVersion",
           "AddUserToGroup"
         ],
         "mode": "any"
@@ -43,8 +48,11 @@
       "rationale": "New access keys, console login profiles, or users give the attacker independent access that survives rotating the original credential.",
       "hunt": {
         "actions": [
-          "CreateAccessKey", "CreateLoginProfile", "UpdateLoginProfile",
-          "CreateUser", "CreateServiceSpecificCredential"
+          "CreateAccessKey",
+          "CreateLoginProfile",
+          "UpdateLoginProfile",
+          "CreateUser",
+          "CreateServiceSpecificCredential"
         ],
         "mode": "any"
       },
@@ -72,8 +80,10 @@
       "hunt": {
         "actions": [
           "UpdateAssumeRolePolicy",
-          "CreateSAMLProvider", "UpdateSAMLProvider",
-          "CreateOpenIDConnectProvider", "UpdateOpenIDConnectProviderThumbprint",
+          "CreateSAMLProvider",
+          "UpdateSAMLProvider",
+          "CreateOpenIDConnectProvider",
+          "UpdateOpenIDConnectProviderThumbprint",
           "AddClientIDToOpenIDConnectProvider"
         ],
         "mode": "any"
@@ -101,7 +111,10 @@
       "severity": "high",
       "rationale": "Deactivating or deleting MFA devices removes a key authentication control and often precedes or follows account takeover.",
       "hunt": {
-        "actions": ["DeactivateMFADevice", "DeleteVirtualMFADevice"],
+        "actions": [
+          "DeactivateMFADevice",
+          "DeleteVirtualMFADevice"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -120,7 +133,10 @@
       "severity": "medium",
       "rationale": "Loosening or deleting the account password policy lowers the bar for credential attacks across every IAM user.",
       "hunt": {
-        "actions": ["UpdateAccountPasswordPolicy", "DeleteAccountPasswordPolicy"],
+        "actions": [
+          "UpdateAccountPasswordPolicy",
+          "DeleteAccountPasswordPolicy"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -129,6 +145,90 @@
           "why": "Re-imposes length/complexity/rotation requirements.",
           "cli": "aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --require-lowercase-characters --max-password-age 90",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "compute_role_escalation",
+      "title": "Privilege escalation via instance profile",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating an instance profile and binding a privileged IAM role to it lets any compute resource (e.g. EC2) that the attacker can launch inherit that role's permissions via the metadata service -- a quiet privilege-escalation path that leaves no trace on the role or its policies.",
+      "hunt": {
+        "actions": [
+          "CreateInstanceProfile",
+          "AddRoleToInstanceProfile"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Detach the role from the instance profile",
+          "why": "Stops compute from inheriting the role's permissions.",
+          "cli": "aws iam remove-role-from-instance-profile --instance-profile-name <PROFILE> --role-name <ROLE>",
+          "reversible": true,
+          "caution": "Record the current profile-to-role association first for evidence."
+        },
+        {
+          "action": "Delete an attacker-created instance profile",
+          "why": "Removes the escalation vehicle entirely once it is confirmed rogue.",
+          "cli": "aws iam delete-instance-profile --instance-profile-name <PROFILE>",
+          "reversible": false,
+          "caution": "Confirm no legitimate instances depend on it before deleting."
+        }
+      ]
+    },
+    {
+      "id": "permissions_boundary_removal",
+      "title": "Permissions boundary added or removed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Removing a permissions boundary (or swapping it for a permissive one) widens the effective permissions of a user or role without changing any attached policy, so a principal that looked constrained silently gains its full policy set -- privilege escalation and defense evasion in one step.",
+      "hunt": {
+        "actions": [
+          "DeleteUserPermissionsBoundary",
+          "DeleteRolePermissionsBoundary",
+          "PutUserPermissionsBoundary",
+          "PutRolePermissionsBoundary"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-apply the known-good permissions boundary",
+          "why": "Restores the ceiling on the principal's effective permissions.",
+          "cli": "aws iam put-user-permissions-boundary --user-name <USER> --permissions-boundary <BOUNDARY_POLICY_ARN>",
+          "reversible": true,
+          "caution": "Capture the current boundary (get-user / get-role) first; use put-role-permissions-boundary for roles."
+        }
+      ]
+    },
+    {
+      "id": "alternate_credential_persistence",
+      "title": "Alternate long-term credential planted",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Uploading an X.509 signing certificate or an SSH public key for an IAM user establishes an independent, long-lived authentication path (legacy API signing, CodeCommit over SSH) that survives rotating the user's access keys or password and is easy to overlook.",
+      "hunt": {
+        "actions": [
+          "UploadSigningCertificate",
+          "UploadSSHPublicKey"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Deactivate the uploaded signing certificate",
+          "why": "Disables the alternate credential without destroying evidence.",
+          "cli": "aws iam update-signing-certificate --user-name <USER> --certificate-id <CERT_ID> --status Inactive",
+          "reversible": true
+        },
+        {
+          "action": "Deactivate the uploaded SSH public key",
+          "why": "Blocks SSH-based access via the planted key while preserving it.",
+          "cli": "aws iam update-ssh-public-key --user-name <USER> --ssh-public-key-id <KEY_ID> --status Inactive",
+          "reversible": true,
+          "caution": "Record the key/certificate details before deleting any for cleanup."
         }
       ]
     }

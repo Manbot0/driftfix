@@ -12,7 +12,12 @@
       "severity": "critical",
       "rationale": "Deleting recovery points, vaults, or plans -- or stopping backup jobs -- removes the ability to restore. This is the anti-recovery step that precedes or accompanies extortion.",
       "hunt": {
-        "actions": ["DeleteRecoveryPoint", "DeleteBackupVault", "DeleteBackupPlan", "StopBackupJob"],
+        "actions": [
+          "DeleteRecoveryPoint",
+          "DeleteBackupVault",
+          "DeleteBackupPlan",
+          "StopBackupJob"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +37,11 @@
       "severity": "high",
       "rationale": "Removing the vault lock, opening the vault access policy, or shortening recovery-point lifecycle makes backups deletable or expires them early -- clearing the way for destruction.",
       "hunt": {
-        "actions": ["DeleteBackupVaultLockConfiguration", "PutBackupVaultAccessPolicy", "UpdateRecoveryPointLifecycle"],
+        "actions": [
+          "DeleteBackupVaultLockConfiguration",
+          "PutBackupVaultAccessPolicy",
+          "UpdateRecoveryPointLifecycle"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -42,6 +51,72 @@
           "cli": "aws backup put-backup-vault-lock-configuration --backup-vault-name <VAULT> --min-retention-days <DAYS> --region <REGION>",
           "reversible": false,
           "caution": "Compliance-mode vault lock cannot be removed once set; review retention before applying."
+        }
+      ]
+    },
+    {
+      "id": "backup_scope_reduced",
+      "title": "Backup plan scope narrowed",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Removing a resource assignment or weakening a plan's rules quietly stops new recovery points being created, degrading future recovery without deleting any existing backup -- a low-noise anti-recovery step.",
+      "hunt": {
+        "actions": [
+          "DeleteBackupSelection",
+          "UpdateBackupPlan"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the known-good backup plan and its selections",
+          "why": "Re-enrols the dropped resources so protection resumes.",
+          "cli": "aws backup update-backup-plan --backup-plan-id <PLAN_ID> --backup-plan file://known-good-plan.json --region <REGION>",
+          "reversible": true,
+          "caution": "Backups missed during the coverage gap cannot be created retroactively."
+        }
+      ]
+    },
+    {
+      "id": "vault_notifications_removed",
+      "title": "Backup vault notifications removed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Removing a vault's event notifications silences the alerts that would fire on recovery-point deletion or job failure, letting destructive actions proceed unnoticed -- evasion that typically precedes destruction.",
+      "hunt": {
+        "actions": [
+          "DeleteBackupVaultNotifications"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-attach the vault notification configuration",
+          "why": "Restores alerting on vault and recovery-point events.",
+          "cli": "aws backup put-backup-vault-notifications --backup-vault-name <VAULT> --sns-topic-arn <TOPIC_ARN> --backup-vault-events <EVENTS> --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "region_optout",
+      "title": "Resource type opted out of AWS Backup",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Flipping a resource type's opt-in preference off disables AWS Backup management for that whole resource type in the Region, broadly suppressing protection in a single call.",
+      "hunt": {
+        "actions": [
+          "UpdateRegionSettings"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable the opt-in for the affected resource types",
+          "why": "Returns the Region's resource types to AWS Backup management.",
+          "cli": "aws backup update-region-settings --resource-type-opt-in-preference <RESOURCE_TYPE>=true --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the full intended opt-in map; a partial update can leave other types disabled."
         }
       ]
     }

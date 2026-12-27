@@ -12,7 +12,9 @@
       "severity": "high",
       "rationale": "RunJobFlow starts a cluster of EC2 instances. An unexpected launch -- especially large instance counts -- is a classic cryptomining / resource-abuse signal.",
       "hunt": {
-        "actions": ["RunJobFlow"],
+        "actions": [
+          "RunJobFlow"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +34,9 @@
       "severity": "high",
       "rationale": "AddJobFlowSteps submits a step (a script or JAR) that runs on the cluster under its IAM roles -- arbitrary code execution and a path to the cluster's credentials.",
       "hunt": {
-        "actions": ["AddJobFlowSteps"],
+        "actions": [
+          "AddJobFlowSteps"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -41,6 +45,93 @@
           "why": "Stops attacker code and captures what was run.",
           "cli": "aws emr cancel-steps --cluster-id <CLUSTER_ID> --step-ids <STEP_ID> --region <REGION>",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "block_public_access_disabled",
+      "title": "EMR block-public-access configuration weakened",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "PutBlockPublicAccessConfiguration sets the account/Region-wide guardrail that stops clusters from launching with publicly reachable ports. Relaxing it clears the way to expose cluster nodes to the internet -- defense evasion enabling later exposure.",
+      "hunt": {
+        "actions": [
+          "PutBlockPublicAccessConfiguration"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore a strict block-public-access configuration",
+          "why": "Re-blocks public inbound access for newly launched clusters in the Region.",
+          "cli": "aws emr put-block-public-access-configuration --block-public-access-configuration '{\"BlockPublicSecurityGroupRules\":true}' --region <REGION>",
+          "reversible": true,
+          "caution": "Existing clusters are not retroactively changed -- review security groups on running clusters separately."
+        }
+      ]
+    },
+    {
+      "id": "notebook_code_execution",
+      "title": "EMR notebook execution started",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "StartNotebookExecution runs an EMR notebook headlessly against a cluster, executing attacker-supplied code on cluster nodes under the cluster's IAM roles -- arbitrary code execution and a path to the role's credentials without an AddJobFlowSteps call.",
+      "hunt": {
+        "actions": [
+          "StartNotebookExecution"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the notebook execution and review its notebook/script",
+          "why": "Halts attacker code running under the cluster roles; capture the executed notebook for evidence.",
+          "cli": "aws emr stop-notebook-execution --notebook-execution-id <EXECUTION_ID> --region <REGION>",
+          "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "termination_protection_enabled",
+      "title": "Cluster termination protection set",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "SetTerminationProtection on an attacker-launched cluster blocks a straightforward terminate-clusters call, keeping mining/abuse compute alive longer -- an anti-removal / persistence step often seen right after an unexpected RunJobFlow.",
+      "hunt": {
+        "actions": [
+          "SetTerminationProtection"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Disable termination protection on the cluster",
+          "why": "Lets responders terminate the unauthorized cluster.",
+          "cli": "aws emr modify-cluster-attributes --cluster-id <CLUSTER_ID> --no-termination-protected --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "cluster_capacity_expansion",
+      "title": "Compute added to existing cluster",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "AddInstanceGroups / AddInstanceFleet grow an existing cluster's EC2 capacity without a new RunJobFlow, a quieter way to scale up mining or resource abuse that a launch-focused detection misses.",
+      "hunt": {
+        "actions": [
+          "AddInstanceGroups",
+          "AddInstanceFleet"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and shrink the added capacity",
+          "why": "Removes attacker-added compute (and its cost) from the cluster.",
+          "cli": "aws emr modify-instance-groups --cluster-id <CLUSTER_ID> --instance-groups InstanceGroupId=<GROUP_ID>,InstanceCount=<N> --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the scale-up is not legitimate autoscaling before resizing."
         }
       ]
     }

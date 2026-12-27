@@ -13,8 +13,11 @@
       "rationale": "Deleting or disabling the detector, or detaching member accounts, turns off threat detection for the account -- a direct defense-evasion move.",
       "hunt": {
         "actions": [
-          "DeleteDetector", "UpdateDetector",
-          "StopMonitoringMembers", "DisassociateMembers", "DeleteMembers"
+          "DeleteDetector",
+          "UpdateDetector",
+          "StopMonitoringMembers",
+          "DisassociateMembers",
+          "DeleteMembers"
         ],
         "mode": "any"
       },
@@ -35,7 +38,12 @@
       "severity": "high",
       "rationale": "Auto-archive filters and trusted-IP sets can hide an attacker's own activity from GuardDuty while the service still appears enabled.",
       "hunt": {
-        "actions": ["CreateFilter", "UpdateFilter", "CreateIPSet", "UpdateIPSet"],
+        "actions": [
+          "CreateFilter",
+          "UpdateFilter",
+          "CreateIPSet",
+          "UpdateIPSet"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -45,6 +53,73 @@
           "cli": "aws guardduty delete-filter --detector-id <DETECTOR_ID> --filter-name <FILTER_NAME> --region <REGION>",
           "reversible": false,
           "caution": "Confirm the filter/IP set is not a legitimate tuning before deleting."
+        }
+      ]
+    },
+    {
+      "id": "findings_archived",
+      "title": "Active findings archived",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Archiving findings directly removes them from the default active view, hiding evidence of the attacker's activity without touching the detector or any filter.",
+      "hunt": {
+        "actions": [
+          "ArchiveFindings"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Unarchive and review the affected findings",
+          "why": "Returns hidden findings to the active view for triage.",
+          "cli": "aws guardduty unarchive-findings --detector-id <DETECTOR_ID> --finding-ids <FINDING_IDS> --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm which findings were archived and whether any archival was legitimate tuning."
+        }
+      ]
+    },
+    {
+      "id": "member_coverage_reduced",
+      "title": "Member detector data sources disabled",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "From a delegated administrator, disabling data sources or protection features on member-account detectors creates detection blind spots across the organization while GuardDuty still reports as enabled.",
+      "hunt": {
+        "actions": [
+          "UpdateMemberDetectors"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable the disabled features on member detectors",
+          "why": "Restores coverage the change removed across member accounts.",
+          "cli": "aws guardduty update-member-detectors --detector-id <ADMIN_DETECTOR_ID> --account-ids <ACCOUNT_IDS> --features Name=<FEATURE>,Status=ENABLED --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the intended feature set for each member before re-applying."
+        }
+      ]
+    },
+    {
+      "id": "findings_export_tampered",
+      "title": "Findings publishing destination changed or deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Altering or removing the publishing destination stops findings being exported to the S3 bucket feeding downstream SIEM or alerting, so detections still fire but no longer reach responders.",
+      "hunt": {
+        "actions": [
+          "UpdatePublishingDestination",
+          "DeletePublishingDestination"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Verify and restore the findings export destination",
+          "why": "Confirms where findings are exported and re-establishes the trusted downstream path.",
+          "cli": "aws guardduty describe-publishing-destination --detector-id <DETECTOR_ID> --destination-id <DESTINATION_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "A deleted destination must be recreated and its bucket/KMS permissions re-granted."
         }
       ]
     }

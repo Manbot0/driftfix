@@ -12,7 +12,10 @@
       "severity": "high",
       "rationale": "Exporting a table to S3 or creating a backup copies the whole dataset -- a bulk-exfiltration path that needs no item-level reads.",
       "hunt": {
-        "actions": ["ExportTableToPointInTime", "CreateBackup"],
+        "actions": [
+          "ExportTableToPointInTime",
+          "CreateBackup"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +35,11 @@
       "severity": "high",
       "rationale": "Disabling point-in-time recovery, deleting backups, or deleting a table removes the ability to recover -- the setup for destruction or extortion.",
       "hunt": {
-        "actions": ["UpdateContinuousBackups", "DeleteBackup", "DeleteTable"],
+        "actions": [
+          "UpdateContinuousBackups",
+          "DeleteBackup",
+          "DeleteTable"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -42,6 +49,74 @@
           "cli": "aws dynamodb update-continuous-backups --table-name <TABLE> --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true --region <REGION>",
           "reversible": true,
           "caution": "A deleted table can only be recovered from a backup or an export."
+        }
+      ]
+    },
+    {
+      "id": "resource_policy_exposure",
+      "title": "Resource-based policy attached to table",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "Attaching a resource-based policy to a table or stream can grant another AWS account or a broad principal read/write access to the data. This is a cross-account exposure and privilege-escalation path that needs no change to IAM principals in the account.",
+      "hunt": {
+        "actions": [
+          "PutResourcePolicy"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove the resource-based policy",
+          "why": "Revokes any external or over-broad access the policy granted to the table.",
+          "cli": "aws dynamodb delete-resource-policy --resource-arn <TABLE_ARN> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the current policy first (get-resource-policy) for evidence and to identify the granted principals."
+        }
+      ]
+    },
+    {
+      "id": "table_copy_restored",
+      "title": "Table restored to a new copy",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Restoring a table from a backup or to a point in time creates a full second copy of the dataset that the attacker owns and can read freely or share onward. It is a data-exfiltration path distinct from export/backup and from deleting recovery points.",
+      "hunt": {
+        "actions": [
+          "RestoreTableFromBackup",
+          "RestoreTableToPointInTime"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and delete the unauthorized restored table",
+          "why": "Removes the attacker-controlled copy of the data.",
+          "cli": "aws dynamodb delete-table --table-name <RESTORED_TABLE> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the restored table is attacker-created and not a legitimate recovery before deleting; preserve details for evidence."
+        }
+      ]
+    },
+    {
+      "id": "global_table_replica_added",
+      "title": "Global table replica created in another Region",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating a global table or adding a replica continuously replicates the table's items into another Region. An attacker can use a Region where their access is harder to see to obtain and retain a live copy of the data.",
+      "hunt": {
+        "actions": [
+          "CreateGlobalTable",
+          "UpdateGlobalTable"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove the unauthorized replica",
+          "why": "Stops ongoing replication of items to the attacker-chosen Region.",
+          "cli": "aws dynamodb update-table --table-name <TABLE> --replica-updates '[{\"Delete\":{\"RegionName\":\"<ROGUE_REGION>\"}}]' --region <REGION>",
+          "reversible": true,
+          "caution": "Data already replicated to the removed Region should be treated as exposed."
         }
       ]
     }

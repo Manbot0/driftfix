@@ -12,7 +12,9 @@
       "severity": "high",
       "rationale": "Subscribing an attacker-controlled email / HTTP(S) / Lambda endpoint to a topic quietly exfiltrates every message published to it.",
       "hunt": {
-        "actions": ["Subscribe"],
+        "actions": [
+          "Subscribe"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +34,10 @@
       "severity": "high",
       "rationale": "Rewriting topic attributes or adding a permission can let other accounts publish to or subscribe to the topic -- enabling message injection or theft.",
       "hunt": {
-        "actions": ["SetTopicAttributes", "AddPermission"],
+        "actions": [
+          "SetTopicAttributes",
+          "AddPermission"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -52,7 +57,10 @@
       "log_source": "data",
       "rationale": "Publish / PublishBatch to SMS or email endpoints can be abused for spam, smishing, or billing abuse. These are data events, so a quiet result here means data-event logging is off, not that no messages were sent.",
       "hunt": {
-        "actions": ["Publish", "PublishBatch"],
+        "actions": [
+          "Publish",
+          "PublishBatch"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -62,6 +70,51 @@
           "cli": "# Review the caller in the data-event logs; set the monthly SMS spend limit in SNS account settings",
           "reversible": true,
           "caution": "Publish volume is only visible if SNS data events are enabled for the topic."
+        }
+      ]
+    },
+    {
+      "id": "sms_sending_controls_abuse",
+      "title": "SMS sending controls altered",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Rewriting account-wide SMS defaults (for example raising or removing the monthly spend cap) and opting previously opted-out numbers back in strips the cost and delivery guardrails on SMS. With valid credentials this primes the account for smishing campaigns and runaway SMS billing abuse, independent of any single topic.",
+      "hunt": {
+        "actions": [
+          "SetSMSAttributes",
+          "OptInPhoneNumber"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the caller and reset SMS defaults / spend limit",
+          "why": "Restores the spend cap and delivery guardrails the change removed and identifies the acting principal.",
+          "cli": "aws sns set-sms-attributes --attributes MonthlySpendLimit=<LIMIT> --region <REGION>",
+          "reversible": true,
+          "caution": "A number re-opted-in via OptInPhoneNumber cannot be programmatically forced back to opted-out; deactivate the acting key if the change is unexpected."
+        }
+      ]
+    },
+    {
+      "id": "topic_destruction",
+      "title": "Topic deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting a topic also destroys all of its subscriptions. When the topic carries security alerting (GuardDuty, CloudWatch alarms, budget or config notifications), removing it quietly blinds responders, so this is both a disruption and a defense-evasion signal.",
+      "hunt": {
+        "actions": [
+          "DeleteTopic"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Recreate the topic and its subscriptions; review the actor",
+          "why": "Restores the notification/alerting path and confirms whether the deletion was authorized.",
+          "cli": "aws sns create-topic --name <TOPIC_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Deleted subscriptions are not recoverable and must be rebuilt and re-confirmed; confirm which alerting depended on the topic."
         }
       ]
     }

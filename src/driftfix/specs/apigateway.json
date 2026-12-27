@@ -13,8 +13,12 @@
       "rationale": "Creating or importing an API and wiring an integration/method can publish a public front door to internal services or invoke a function with no (or weak) authorization.",
       "hunt": {
         "actions": [
-          "CreateRestApi", "ImportRestApi", "CreateApi",
-          "PutIntegration", "PutMethod", "CreateDeployment"
+          "CreateRestApi",
+          "ImportRestApi",
+          "CreateApi",
+          "PutIntegration",
+          "PutMethod",
+          "CreateDeployment"
         ],
         "mode": "any"
       },
@@ -35,7 +39,12 @@
       "severity": "medium",
       "rationale": "Updating a stage or method can disable authorization, change the integration target, or alter throttling -- weakening an existing API rather than creating one.",
       "hunt": {
-        "actions": ["UpdateStage", "UpdateMethod", "UpdateRestApi", "UpdateIntegration"],
+        "actions": [
+          "UpdateStage",
+          "UpdateMethod",
+          "UpdateRestApi",
+          "UpdateIntegration"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -44,6 +53,99 @@
           "why": "Restores the API's intended authorization and routing.",
           "cli": "# Review the change in the finding; re-deploy the known-good stage/method configuration",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "authorizer_tampering",
+      "title": "API authorizer created / updated / deleted",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Authorizers (Lambda, JWT, or Cognito) are the authorization layer in front of API methods. Deleting an authorizer, or repointing/weakening one via create/update, lets an actor strip or subvert auth so requests reach the backend unauthenticated -- an access-control bypass on an existing API.",
+      "hunt": {
+        "actions": [
+          "CreateAuthorizer",
+          "UpdateAuthorizer",
+          "DeleteAuthorizer"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the known-good authorizer and redeploy the stage",
+          "why": "Reinstates the intended authorization check in front of the API's methods.",
+          "cli": "# Recreate/repair the authorizer from version control, reattach it to the methods, then: aws apigateway create-deployment --rest-api-id <API_ID> --stage-name <STAGE> --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the current authorizer and method-authorization settings first; a change only takes effect in clients after a deployment."
+        }
+      ]
+    },
+    {
+      "id": "vpc_link_pivot",
+      "title": "VPC link created (private integration path)",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A VPC link lets an API Gateway private integration reach resources inside a VPC via a network load balancer. Standing one up can open a path from a public-facing API into otherwise-private internal services -- a pivot/exposure of the internal network.",
+      "hunt": {
+        "actions": [
+          "CreateVpcLink"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized VPC link",
+          "why": "Removes the bridge from the API into the private VPC targets.",
+          "cli": "aws apigateway delete-vpc-link --vpc-link-id <VPC_LINK_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm no legitimate private integration depends on it; capture its target NLB and config for evidence first."
+        }
+      ]
+    },
+    {
+      "id": "api_key_persistence",
+      "title": "API key / usage plan created and linked",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Creating an API key, a usage plan, and a usage-plan key that binds them provisions durable, long-lived credentialed access to API-key-protected methods -- a quiet persistence mechanism that survives rotation of the actor's IAM credentials.",
+      "hunt": {
+        "actions": [
+          "CreateApiKey",
+          "CreateUsagePlan",
+          "CreateUsagePlanKey"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Disable and delete the rogue API key",
+          "why": "Revokes the standing key-based access to the API.",
+          "cli": "aws apigateway delete-api-key --api-key <API_KEY_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Record the key, usage plan, and linked stages for the case; detach the usage-plan key before deleting."
+        }
+      ]
+    },
+    {
+      "id": "custom_domain_hijack",
+      "title": "Custom domain name / base-path mapping created",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Creating a custom domain name and mapping a base path routes a chosen hostname to an API. An actor can graft an attacker-controlled API onto a trusted-looking domain (or hijack a path under an existing one) to serve requests under cover of a legitimate name.",
+      "hunt": {
+        "actions": [
+          "CreateDomainName",
+          "CreateBasePathMapping"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove the rogue base-path mapping / custom domain",
+          "why": "Stops the trusted hostname from routing to the attacker's API.",
+          "cli": "aws apigateway delete-base-path-mapping --domain-name <DOMAIN_NAME> --base-path <BASE_PATH> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the domain is not legitimate; capture the domain, certificate, and mapping config for evidence."
         }
       ]
     }

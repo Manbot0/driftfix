@@ -12,7 +12,12 @@
       "severity": "high",
       "rationale": "Creating a PCS cluster, compute node group, or queue stands up HPC compute -- an expensive, high-core-count resource attractive for cryptomining when unexpected.",
       "hunt": {
-        "actions": ["CreateCluster", "CreateComputeNodeGroup", "CreateQueue", "UpdateComputeNodeGroup"],
+        "actions": [
+          "CreateCluster",
+          "CreateComputeNodeGroup",
+          "CreateQueue",
+          "UpdateComputeNodeGroup"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -22,6 +27,30 @@
           "cli": "aws pcs delete-compute-node-group --cluster-identifier <CLUSTER_ID> --compute-node-group-identifier <NODE_GROUP_ID> --region <REGION>",
           "reversible": false,
           "caution": "Confirm the cluster is not a legitimate workload; capture node-group instance config for evidence first."
+        }
+      ]
+    },
+    {
+      "id": "hpc_compute_destruction",
+      "title": "HPC cluster / node group / queue deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting a PCS cluster, compute node group, or queue tears down a running HPC workload -- a disruption/destruction signal when unexpected, and also the way an attacker tears down mining infrastructure to cover tracks after abuse.",
+      "hunt": {
+        "actions": [
+          "DeleteCluster",
+          "DeleteComputeNodeGroup",
+          "DeleteQueue"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Confirm authorization and redeploy from infrastructure-as-code",
+          "why": "PCS resources are not recoverable after deletion; legitimate workloads must be rebuilt from source.",
+          "cli": "# Review the caller in the finding; redeploy the cluster/node group/queue from version-controlled IaC",
+          "reversible": false,
+          "caution": "Confirm the resource was not already attacker-created mining infrastructure before rebuilding."
         }
       ]
     }

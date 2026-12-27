@@ -13,12 +13,18 @@
       "rationale": "With admin credentials, creating a pool user, setting its password, or adding it to a group plants a backdoor identity or elevates one. The behaviour is the admin mutation of the directory.",
       "hunt": {
         "actions": [
-          "AdminCreateUser", "AdminSetUserPassword", "AdminAddUserToGroup",
-          "AdminUpdateUserAttributes", "AdminResetUserPassword", "AdminEnableUser"
+          "AdminCreateUser",
+          "AdminSetUserPassword",
+          "AdminAddUserToGroup",
+          "AdminUpdateUserAttributes",
+          "AdminResetUserPassword",
+          "AdminEnableUser"
         ],
         "mode": "any"
       },
-      "references": ["https://docs.aws.amazon.com/cognito/latest/developerguide/logging-using-cloudtrail.html"],
+      "references": [
+        "https://docs.aws.amazon.com/cognito/latest/developerguide/logging-using-cloudtrail.html"
+      ],
       "containment": [
         {
           "action": "Disable the affected pool user",
@@ -36,8 +42,10 @@
       "rationale": "Changing pool settings, MFA configuration, or app clients can disable MFA, widen allowed auth flows, or add an attacker-controlled client -- all enabling account takeover.",
       "hunt": {
         "actions": [
-          "UpdateUserPool", "SetUserPoolMfaConfig",
-          "CreateUserPoolClient", "UpdateUserPoolClient"
+          "UpdateUserPool",
+          "SetUserPoolMfaConfig",
+          "CreateUserPoolClient",
+          "UpdateUserPoolClient"
         ],
         "mode": "any"
       },
@@ -58,7 +66,10 @@
       "severity": "high",
       "rationale": "Adding or editing a federated identity provider on a user pool lets an external IdP mint pool identities -- a durable federated backdoor.",
       "hunt": {
-        "actions": ["CreateIdentityProvider", "UpdateIdentityProvider"],
+        "actions": [
+          "CreateIdentityProvider",
+          "UpdateIdentityProvider"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -79,8 +90,14 @@
       "rationale": "Agentic campaigns abuse public user-pool self-registration to obtain tokens and exchange them for AWS credentials. Fires on managed-login / hosted-UI events; note that direct unauthenticated API calls may not all be logged by name.",
       "hunt": {
         "actions": [
-          "SignUp", "ConfirmSignUp", "InitiateAuth", "ForgotPassword",
-          "ResendConfirmationCode", "signup_POST", "Signup_POST", "login_POST"
+          "SignUp",
+          "ConfirmSignUp",
+          "InitiateAuth",
+          "ForgotPassword",
+          "ResendConfirmationCode",
+          "signup_POST",
+          "Signup_POST",
+          "login_POST"
         ],
         "mode": "any"
       },
@@ -91,6 +108,50 @@
           "cli": "aws cognito-idp update-user-pool --user-pool-id <POOL_ID> --admin-create-user-config AllowAdminCreateUserOnly=true",
           "reversible": true,
           "caution": "This blocks legitimate self-registration too; confirm the app's expected flow."
+        }
+      ]
+    },
+    {
+      "id": "federated_account_takeover",
+      "title": "External identity linked to an existing pool user",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "AdminLinkProviderForUser attaches a third-party (federated) identity to an existing user-pool account, so an attacker who controls that external identity can sign in as the targeted -- potentially administrative -- user. Distinct from adding a new IdP: this hijacks a specific existing account.",
+      "hunt": {
+        "actions": [
+          "AdminLinkProviderForUser"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Unlink the federated identity from the user",
+          "why": "Severs the attacker-controlled external identity from the pool account.",
+          "cli": "aws cognito-idp admin-disable-provider-for-user --user-pool-id <POOL_ID> --user ProviderName=<IDP>,ProviderAttributeName=Cognito_Subject,ProviderAttributeValue=<SUBJECT>",
+          "reversible": true,
+          "caution": "Confirm the targeted user and whether the link is a legitimate SSO association first."
+        }
+      ]
+    },
+    {
+      "id": "per_user_mfa_downgrade",
+      "title": "MFA disabled for a specific pool user",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "AdminSetUserMFAPreference changes one user's MFA settings, letting an attacker with admin credentials quietly turn off MFA for a targeted account to enable takeover -- narrower and lower-noise than changing the pool-wide MFA configuration.",
+      "hunt": {
+        "actions": [
+          "AdminSetUserMFAPreference"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the user's MFA preference",
+          "why": "Re-imposes the authentication control removed for that account.",
+          "cli": "aws cognito-idp admin-set-user-mfa-preference --user-pool-id <POOL_ID> --username <USER> --software-token-mfa-settings Enabled=true,PreferredMfa=true",
+          "reversible": true,
+          "caution": "Confirm the user's registered MFA method before re-enabling."
         }
       ]
     }

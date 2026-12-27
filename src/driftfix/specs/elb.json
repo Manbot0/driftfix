@@ -13,8 +13,12 @@
       "rationale": "Creating a load balancer or changing listeners/rules/security groups can publish internal targets to the internet or route traffic to an attacker-chosen target group.",
       "hunt": {
         "actions": [
-          "CreateLoadBalancer", "CreateListener", "ModifyListener",
-          "CreateRule", "ModifyRule", "SetSecurityGroups"
+          "CreateLoadBalancer",
+          "CreateListener",
+          "ModifyListener",
+          "CreateRule",
+          "ModifyRule",
+          "SetSecurityGroups"
         ],
         "mode": "any"
       },
@@ -35,7 +39,10 @@
       "severity": "medium",
       "rationale": "Disabling access logs blinds traffic visibility; registering unexpected targets can insert an attacker-controlled backend behind the load balancer.",
       "hunt": {
-        "actions": ["ModifyLoadBalancerAttributes", "RegisterTargets"],
+        "actions": [
+          "ModifyLoadBalancerAttributes",
+          "RegisterTargets"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -44,6 +51,76 @@
           "why": "Restores visibility and removes attacker backends.",
           "cli": "aws elbv2 modify-load-balancer-attributes --load-balancer-arn <LB_ARN> --attributes Key=access_logs.s3.enabled,Value=true --region <REGION>",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "classic_lb_rewiring",
+      "title": "Classic load balancer listeners / security groups / instances rewired",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "The existing exposure scenario covers the v2 (ALB/NLB) APIs; the Classic Load Balancer equivalents are a separate, uncovered code path. Adding listeners, applying different security groups, or registering instances on a Classic ELB can publish internal backends or splice an attacker-controlled instance behind the balancer.",
+      "hunt": {
+        "actions": [
+          "CreateLoadBalancerListeners",
+          "ApplySecurityGroupsToLoadBalancer",
+          "RegisterInstancesWithLoadBalancer"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Deregister rogue instances and restore known-good listeners/security groups",
+          "why": "Removes attacker backends and returns the Classic LB to its intended exposure and routing.",
+          "cli": "aws elb deregister-instances-from-load-balancer --load-balancer-name <LB_NAME> --instances InstanceId=<INSTANCE_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Capture current listeners, applied security groups, and registered instances for evidence before reverting."
+        }
+      ]
+    },
+    {
+      "id": "listener_tls_cert_swap",
+      "title": "Listener TLS/SSL certificate changed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Changing the certificate that terminates a listener's TLS (classic SetLoadBalancerListenerSSLCertificate, or adding a cert to a v2 HTTPS/TLS listener) lets an actor present their own certificate on the endpoint -- enabling interception/impersonation of the encrypted traffic the balancer terminates.",
+      "hunt": {
+        "actions": [
+          "SetLoadBalancerListenerSSLCertificate",
+          "AddListenerCertificates"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the legitimate certificate on the listener",
+          "why": "Returns TLS termination to the organization's own certificate and voids the attacker's.",
+          "cli": "aws elbv2 modify-listener --listener-arn <LISTENER_ARN> --certificates CertificateArn=<KNOWN_GOOD_CERT_ARN> --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the currently-bound certificate ARN(s) first; for Classic LBs use elb set-load-balancer-listener-ssl-certificate."
+        }
+      ]
+    },
+    {
+      "id": "lb_destruction",
+      "title": "Load balancer / listeners deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting a load balancer or its listeners takes the fronted service offline -- a disruption/destruction signal when unexpected, and a way to sever access to a workload.",
+      "hunt": {
+        "actions": [
+          "DeleteLoadBalancer",
+          "DeleteLoadBalancerListeners"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the actor and recreate the load balancer/listeners from known-good config",
+          "why": "Confirms authorization and restores the delivery endpoint.",
+          "cli": "# Review the caller in the finding; recreate the load balancer and listeners from version-controlled/IaC config",
+          "reversible": false,
+          "caution": "A deleted load balancer's DNS name and ARN are not recoverable; dependent DNS/records must be repointed after recreation."
         }
       ]
     }

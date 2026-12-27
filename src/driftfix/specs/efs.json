@@ -12,7 +12,11 @@
       "severity": "high",
       "rationale": "A permissive file-system policy, a new mount target, or changed mount-target security groups can make the file system reachable from where the attacker operates.",
       "hunt": {
-        "actions": ["PutFileSystemPolicy", "CreateMountTarget", "ModifyMountTargetSecurityGroups"],
+        "actions": [
+          "PutFileSystemPolicy",
+          "CreateMountTarget",
+          "ModifyMountTargetSecurityGroups"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,9 @@
       "severity": "high",
       "rationale": "Creating a replication configuration copies the whole file system to a destination (and region) the attacker can control -- bulk exfiltration.",
       "hunt": {
-        "actions": ["CreateReplicationConfiguration"],
+        "actions": [
+          "CreateReplicationConfiguration"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -52,7 +58,11 @@
       "severity": "medium",
       "rationale": "Deleting mount targets or the file system destroys access to the data -- disruption / anti-recovery.",
       "hunt": {
-        "actions": ["DeleteFileSystem", "DeleteMountTarget", "PutBackupPolicy"],
+        "actions": [
+          "DeleteFileSystem",
+          "DeleteMountTarget",
+          "PutBackupPolicy"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -61,6 +71,50 @@
           "why": "Confirms authorization; a deleted file system recovers only from AWS Backup.",
           "cli": "# Review the caller in the finding; restore via AWS Backup if needed",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "access_point_identity_override",
+      "title": "Access point with enforced POSIX identity created",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "An EFS access point can enforce a POSIX user/group and a root directory for every NFS client that mounts through it. An attacker who creates an access point that enforces uid/gid 0 (or an owner identity) and the file-system root can bypass directory-level and permission restrictions and read or modify all files.",
+      "hunt": {
+        "actions": [
+          "CreateAccessPoint"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized access point",
+          "why": "Removes the overridden-identity mount path the attacker created.",
+          "cli": "aws efs delete-access-point --access-point-id <AP_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the access point's PosixUser and RootDirectory for evidence first; confirm no workload mounts through it."
+        }
+      ]
+    },
+    {
+      "id": "filesystem_policy_removed",
+      "title": "File-system resource policy deleted",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Deleting the file-system resource policy removes a restrictive policy and reverts the file system to default access, undoing controls such as enforced in-transit encryption or principal/mount-target restrictions. It is defense evasion that re-widens who can reach the data.",
+      "hunt": {
+        "actions": [
+          "DeleteFileSystemPolicy"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-apply the known-good file-system policy",
+          "why": "Restores the resource-level access restrictions the attacker removed.",
+          "cli": "aws efs put-file-system-policy --file-system-id <FS_ID> --policy file://known-good-fs-policy.json --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the prior policy from config history before re-applying."
         }
       ]
     }

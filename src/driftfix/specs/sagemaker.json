@@ -12,7 +12,11 @@
       "severity": "high",
       "rationale": "A notebook instance runs code as its execution role; a presigned URL grants access to it. A classic path to run arbitrary code and harvest the role's credentials.",
       "hunt": {
-        "actions": ["CreateNotebookInstance", "UpdateNotebookInstance", "CreatePresignedNotebookInstanceUrl"],
+        "actions": [
+          "CreateNotebookInstance",
+          "UpdateNotebookInstance",
+          "CreatePresignedNotebookInstanceUrl"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,11 @@
       "severity": "high",
       "rationale": "Training, processing, and transform jobs run attacker-supplied containers/code under the SageMaker role -- mining, credential theft, or reading/writing data as that role.",
       "hunt": {
-        "actions": ["CreateTrainingJob", "CreateProcessingJob", "CreateTransformJob"],
+        "actions": [
+          "CreateTrainingJob",
+          "CreateProcessingJob",
+          "CreateTransformJob"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -41,6 +49,78 @@
           "why": "Halts execution under the SageMaker role; the container image may be attacker-controlled.",
           "cli": "aws sagemaker stop-training-job --training-job-name <JOB> --region <REGION>",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "lifecycle_config_persistence",
+      "title": "Notebook lifecycle configuration created / updated",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A notebook instance lifecycle configuration holds OnCreate/OnStart shell scripts that run with root access and the notebook's execution-role privileges every time the instance starts. Planting or editing one gives durable code execution that re-fires on each restart -- persistence.",
+      "hunt": {
+        "actions": [
+          "CreateNotebookInstanceLifecycleConfig",
+          "UpdateNotebookInstanceLifecycleConfig"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the malicious lifecycle configuration after detaching it",
+          "why": "Removes the script that re-executes on every notebook start.",
+          "cli": "aws sagemaker delete-notebook-instance-lifecycle-config --notebook-instance-lifecycle-config-name <CONFIG_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the OnCreate/OnStart script content first; detach the config from any notebook instance before deleting."
+        }
+      ]
+    },
+    {
+      "id": "endpoint_deployment",
+      "title": "Model / endpoint deployed",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "CreateModel + CreateEndpointConfig + CreateEndpoint stand up a persistent, always-on inference container under a SageMaker execution role. An attacker-supplied image gives long-lived code execution and a hosting/exfiltration foothold that outlives any notebook.",
+      "hunt": {
+        "actions": [
+          "CreateModel",
+          "CreateEndpointConfig",
+          "CreateEndpoint"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the endpoint and review its model container image and role",
+          "why": "Tears down the persistent compute; the image may be attacker-controlled.",
+          "cli": "aws sagemaker delete-endpoint --endpoint-name <ENDPOINT> --region <REGION>",
+          "reversible": false,
+          "caution": "Record the Model's container image URI and execution role before deletion; also delete the orphaned model/endpoint-config."
+        }
+      ]
+    },
+    {
+      "id": "studio_access",
+      "title": "Studio domain / user / app / presigned URL",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating a Studio domain or user profile, launching an app, or minting a presigned domain URL opens an interactive Studio environment that runs code under an execution role -- a browser-reachable path to code execution and credential theft, where the presigned URL is the direct access grant.",
+      "hunt": {
+        "actions": [
+          "CreateDomain",
+          "CreateUserProfile",
+          "CreateApp",
+          "CreatePresignedDomainUrl"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized Studio app and review the domain/user and its role",
+          "why": "Stops code execution under the execution role via Studio.",
+          "cli": "aws sagemaker delete-app --domain-id <DOMAIN_ID> --user-profile-name <USER> --app-type <TYPE> --app-name <APP> --region <REGION>",
+          "reversible": false,
+          "caution": "Presigned URLs already issued remain usable until they expire -- review the execution role's policies."
         }
       ]
     }

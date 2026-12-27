@@ -12,7 +12,11 @@
       "severity": "critical",
       "rationale": "SendCommand and StartSession execute code or open an interactive shell on managed instances -- direct remote code execution and lateral movement across the fleet.",
       "hunt": {
-        "actions": ["SendCommand", "StartSession", "ResumeSession"],
+        "actions": [
+          "SendCommand",
+          "StartSession",
+          "ResumeSession"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,11 @@
       "severity": "high",
       "rationale": "Reading parameters -- especially SecureString values or a whole path -- exfiltrates secrets and config an attacker uses to pivot.",
       "hunt": {
-        "actions": ["GetParameter", "GetParameters", "GetParametersByPath"],
+        "actions": [
+          "GetParameter",
+          "GetParameters",
+          "GetParametersByPath"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -52,7 +60,11 @@
       "severity": "high",
       "rationale": "Creating or updating an SSM document, or sharing it, plants reusable automation (including runCommand steps) an attacker can execute later or across accounts.",
       "hunt": {
-        "actions": ["CreateDocument", "UpdateDocument", "ModifyDocumentPermission"],
+        "actions": [
+          "CreateDocument",
+          "UpdateDocument",
+          "ModifyDocumentPermission"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -62,6 +74,96 @@
           "cli": "aws ssm modify-document-permission --name <DOC_NAME> --permission-type Share --account-ids-to-remove all --region <REGION>",
           "reversible": true,
           "caution": "Review the document's steps before deleting; capture it for evidence."
+        }
+      ]
+    },
+    {
+      "id": "state_manager_persistence",
+      "title": "State Manager association created / updated",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "A State Manager association binds a document (including one with runCommand steps) to targets and runs it on a schedule and against instances that newly match the target. This is durable, fleet-wide re-execution that survives reboots -- a persistence and RCE mechanism distinct from one-shot SendCommand.",
+      "hunt": {
+        "actions": [
+          "CreateAssociation",
+          "UpdateAssociation"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized association",
+          "why": "Stops the scheduled/automatic re-execution of the document across targets.",
+          "cli": "aws ssm delete-association --association-id <ASSOCIATION_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the association's document name and targets for evidence first; review what the document already ran."
+        }
+      ]
+    },
+    {
+      "id": "automation_execution",
+      "title": "Automation document executed",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Starting an Automation execution runs a multi-step document under an automation role that is often privileged. The automation can invoke runCommand, create or modify resources, and assume roles, giving code execution and privilege escalation on a path separate from document authoring and SendCommand.",
+      "hunt": {
+        "actions": [
+          "StartAutomationExecution"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the automation execution and review its role",
+          "why": "Halts remaining steps and scopes what the (often privileged) automation role was able to do.",
+          "cli": "aws ssm stop-automation-execution --automation-execution-id <EXECUTION_ID> --type Cancel --region <REGION>",
+          "reversible": false,
+          "caution": "Steps already executed cannot be undone; review the document steps, the assumed automation role, and any resources it touched."
+        }
+      ]
+    },
+    {
+      "id": "maintenance_window_persistence",
+      "title": "Maintenance-window task registered",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Registering a RUN_COMMAND or AUTOMATION task with a maintenance window schedules attacker-chosen code to run against targets on a recurring window. It is scheduled persistence that executes later with no further attacker interaction and is easy to overlook.",
+      "hunt": {
+        "actions": [
+          "CreateMaintenanceWindow",
+          "RegisterTaskWithMaintenanceWindow"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Deregister the task from the maintenance window",
+          "why": "Prevents the scheduled task from running on the next window.",
+          "cli": "aws ssm deregister-task-from-maintenance-window --window-id <WINDOW_ID> --window-task-id <WINDOW_TASK_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the task's document and targets first; disable the window if multiple rogue tasks are present."
+        }
+      ]
+    },
+    {
+      "id": "hybrid_activation",
+      "title": "Hybrid activation created",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Creating an activation issues a code and ID that register arbitrary on-premises servers or VMs as SSM managed instances under an IAM role. An attacker can enroll machines they control into the fleet to establish managed footholds, or stage instances that then abuse the activation's role.",
+      "hunt": {
+        "actions": [
+          "CreateActivation"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the activation and deregister rogue managed instances",
+          "why": "Prevents further machines from enrolling and removes any already enrolled via the activation.",
+          "cli": "aws ssm delete-activation --activation-id <ACTIVATION_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "List managed instances tied to the activation and deregister attacker-enrolled ones (aws ssm deregister-managed-instance); review the role the activation assigned."
         }
       ]
     }

@@ -12,7 +12,11 @@
       "severity": "high",
       "rationale": "Deploying or updating a stack can provision privileged resources (IAM roles, instances, functions) in one call -- a privilege-escalation and persistence path that hides inside normal IaC activity.",
       "hunt": {
-        "actions": ["CreateStack", "UpdateStack", "ExecuteChangeSet"],
+        "actions": [
+          "CreateStack",
+          "UpdateStack",
+          "ExecuteChangeSet"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,11 @@
       "severity": "critical",
       "rationale": "StackSets push a stack to many accounts/regions at once -- an attacker with management/delegated-admin access can use them for organization-wide lateral movement and persistence.",
       "hunt": {
-        "actions": ["CreateStackSet", "CreateStackInstances", "UpdateStackSet"],
+        "actions": [
+          "CreateStackSet",
+          "CreateStackInstances",
+          "UpdateStackSet"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -52,7 +60,9 @@
       "severity": "medium",
       "rationale": "Deleting a stack tears down its resources -- a disruption signal when unexpected.",
       "hunt": {
-        "actions": ["DeleteStack"],
+        "actions": [
+          "DeleteStack"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -61,6 +71,53 @@
           "why": "Confirms authorization; resources recover by redeploying the template.",
           "cli": "# Review the caller in the finding; redeploy the stack from version control",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "cfn_stack_protection_weakened",
+      "title": "Stack protection weakened",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Turning off a stack's termination protection or loosening its stack policy clears the guardrails that stop protected resources from being replaced or torn down. This is defense-evasion staging that typically precedes a destructive DeleteStack/UpdateStack.",
+      "hunt": {
+        "actions": [
+          "UpdateTerminationProtection",
+          "SetStackPolicy"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable termination protection and reapply a restrictive stack policy",
+          "why": "Restores the guardrails the actor removed before a destructive change can land.",
+          "cli": "aws cloudformation update-termination-protection --stack-name <STACK> --enable-termination-protection --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the pre-change stack policy for evidence; confirm the caller before trusting any concurrent UpdateStack."
+        }
+      ]
+    },
+    {
+      "id": "cfn_extension_backdoor",
+      "title": "Custom/third-party extension registered or activated",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Registering a private resource type/module/hook or activating a third-party extension, then setting its configuration, lets attacker-controlled code run inside CloudFormation stack operations under the service's permissions -- a stealthy code-execution and persistence path that rides along with normal IaC activity.",
+      "hunt": {
+        "actions": [
+          "RegisterType",
+          "ActivateType",
+          "SetTypeConfiguration"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Deactivate/deregister the extension and review its execution role",
+          "why": "Stops the attacker-supplied extension from executing during future stack operations.",
+          "cli": "aws cloudformation deactivate-type --type RESOURCE --type-name <TYPE_NAME> --region <REGION>",
+          "reversible": true,
+          "caution": "For a private type use deregister-type. Capture the extension schema and any linked execution role/Lambda for evidence first."
         }
       ]
     }

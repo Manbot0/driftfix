@@ -12,7 +12,11 @@
       "severity": "critical",
       "rationale": "Authorizing snapshot access to another account (or copying a snapshot out) lets an attacker restore the entire warehouse elsewhere -- full data exfiltration.",
       "hunt": {
-        "actions": ["AuthorizeSnapshotAccess", "CreateClusterSnapshot", "CopyClusterSnapshot"],
+        "actions": [
+          "AuthorizeSnapshotAccess",
+          "CreateClusterSnapshot",
+          "CopyClusterSnapshot"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,9 @@
       "rationale": "Making a cluster publicly accessible, opening its security group, or restoring a snapshot into a reachable cluster exposes the warehouse.",
       "hunt": {
         "actions": [
-          "ModifyCluster", "AuthorizeClusterSecurityGroupIngress", "RestoreFromClusterSnapshot"
+          "ModifyCluster",
+          "AuthorizeClusterSecurityGroupIngress",
+          "RestoreFromClusterSnapshot"
         ],
         "mode": "any"
       },
@@ -53,7 +59,9 @@
       "severity": "high",
       "rationale": "Attaching an IAM role to a cluster lets COPY/UNLOAD read or write S3 as that role -- a privilege-escalation and exfiltration path from inside SQL.",
       "hunt": {
-        "actions": ["ModifyClusterIamRoles"],
+        "actions": [
+          "ModifyClusterIamRoles"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -62,6 +70,74 @@
           "why": "Revokes the cluster's ability to act as that role against S3.",
           "cli": "aws redshift modify-cluster-iam-roles --cluster-identifier <CLUSTER_ID> --remove-iam-roles <ROLE_ARN> --region <REGION>",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "datashare_exfiltration",
+      "title": "Datashare authorized / consumer associated",
+      "kind": "hypothetical",
+      "severity": "critical",
+      "rationale": "Authorizing a datashare and associating an external consumer grants another account or namespace live, continuous read access to warehouse tables -- ongoing data exfiltration that, unlike a snapshot copy, does not move or duplicate data and so is easy to miss.",
+      "hunt": {
+        "actions": [
+          "AuthorizeDataShare",
+          "AssociateDataShareConsumer"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Deauthorize the datashare from the external consumer",
+          "why": "Cuts the consumer's live access to the shared objects.",
+          "cli": "aws redshift deauthorize-data-share --data-share-arn <DATASHARE_ARN> --consumer-identifier <CONSUMER_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the consumer is not a legitimate internal analytics account before deauthorizing."
+        }
+      ]
+    },
+    {
+      "id": "temp_db_credentials",
+      "title": "Temporary database credentials generated",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "GetClusterCredentials / GetClusterCredentialsWithIAM mint short-lived database logins from IAM, letting a principal that holds only control-plane permissions obtain in-database access to query data. A burst, or use by a principal that never normally touches Redshift, is a credential-access signal.",
+      "hunt": {
+        "actions": [
+          "GetClusterCredentials",
+          "GetClusterCredentialsWithIAM"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restrict the principal's credential-minting permission and review the DB user it mapped to",
+          "why": "Stops further temporary logins; the generated credentials grant direct query access to data.",
+          "cli": "# Remove redshift:GetClusterCredentials and redshift:GetClusterCredentialsWithIAM from the principal's policy; audit the DB user/group it requested",
+          "reversible": true,
+          "caution": "Temporary credentials already issued stay valid until they expire -- consider rotating the affected DB user."
+        }
+      ]
+    },
+    {
+      "id": "audit_logging_disabled",
+      "title": "Cluster audit logging disabled",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "DisableLogging turns off capture of connection attempts and queries for a cluster, blinding investigators to the SQL an attacker runs -- defense evasion that typically precedes or masks data access.",
+      "hunt": {
+        "actions": [
+          "DisableLogging"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable cluster audit logging",
+          "why": "Restores capture of connection and query activity the attacker blinded.",
+          "cli": "aws redshift enable-logging --cluster-identifier <CLUSTER_ID> --log-destination-type s3 --bucket-name <BUCKET> --region <REGION>",
+          "reversible": true,
+          "caution": "Restrict redshift:DisableLogging to a security role."
         }
       ]
     }

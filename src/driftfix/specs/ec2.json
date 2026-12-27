@@ -11,10 +11,15 @@
       "severity": "high",
       "rationale": "Setting HttpTokens back to optional (IMDSv1) or raising the hop limit re-opens the SSRF path to instance-role credentials. The behaviour is the metadata-options change, independent of instance.",
       "hunt": {
-        "actions": ["ModifyInstanceMetadataOptions", "ModifyInstanceMetadataDefaults"],
+        "actions": [
+          "ModifyInstanceMetadataOptions",
+          "ModifyInstanceMetadataDefaults"
+        ],
         "mode": "any"
       },
-      "references": ["https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-options.html"],
+      "references": [
+        "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-options.html"
+      ],
       "containment": [
         {
           "action": "Require IMDSv2 and set hop limit to 1",
@@ -33,7 +38,8 @@
       "rationale": "Authorizing new ingress/egress or modifying rules is how an attacker exposes services (SSH/RDP/databases) or opens an egress path. Behaviour = the rule change.",
       "hunt": {
         "actions": [
-          "AuthorizeSecurityGroupIngress", "AuthorizeSecurityGroupEgress",
+          "AuthorizeSecurityGroupIngress",
+          "AuthorizeSecurityGroupEgress",
           "ModifySecurityGroupRules"
         ],
         "mode": "any"
@@ -55,7 +61,12 @@
       "severity": "high",
       "rationale": "Launching instances or fleets, especially in bursts or unusual regions, is the signature of resource hijacking for crypto-mining.",
       "hunt": {
-        "actions": ["RunInstances", "RequestSpotInstances", "CreateFleet", "StartInstances"],
+        "actions": [
+          "RunInstances",
+          "RequestSpotInstances",
+          "CreateFleet",
+          "StartInstances"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -75,7 +86,11 @@
       "severity": "critical",
       "rationale": "Modifying a snapshot or image attribute to add another account or public access exfiltrates whole volumes/disk images without any object-level read.",
       "hunt": {
-        "actions": ["ModifySnapshotAttribute", "ModifyImageAttribute", "ResetSnapshotAttribute"],
+        "actions": [
+          "ModifySnapshotAttribute",
+          "ModifyImageAttribute",
+          "ResetSnapshotAttribute"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -101,9 +116,14 @@
       "rationale": "Creating peering, routes, gateways, or VPN connections can establish a persistent egress or inbound path that bypasses existing controls.",
       "hunt": {
         "actions": [
-          "CreateVpcPeeringConnection", "CreateRoute", "ReplaceRoute",
-          "CreateInternetGateway", "AttachInternetGateway", "CreateNatGateway",
-          "CreateVpnConnection", "CreateVpnGateway"
+          "CreateVpcPeeringConnection",
+          "CreateRoute",
+          "ReplaceRoute",
+          "CreateInternetGateway",
+          "AttachInternetGateway",
+          "CreateNatGateway",
+          "CreateVpnConnection",
+          "CreateVpnGateway"
         ],
         "mode": "any"
       },
@@ -124,7 +144,9 @@
       "severity": "high",
       "rationale": "Deleting flow logs is defense evasion -- it removes network-level visibility during an intrusion.",
       "hunt": {
-        "actions": ["DeleteFlowLogs"],
+        "actions": [
+          "DeleteFlowLogs"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -133,6 +155,96 @@
           "why": "Restores network visibility the attacker removed.",
           "cli": "aws ec2 create-flow-logs --resource-type VPC --resource-ids <VPC_ID> --traffic-type ALL --log-group-name <LOG_GROUP> --deliver-logs-permission-arn <ROLE_ARN> --region <REGION>",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "instance_userdata_persistence",
+      "title": "Instance user data altered for boot-time execution",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Changing an instance's user data attribute plants a script that the OS runs on the next boot, giving code execution under the instance and its role. The behaviour is the attribute mutation, independent of which instance is targeted.",
+      "hunt": {
+        "actions": [
+          "ModifyInstanceAttribute"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the instance and clear the tampered user data",
+          "why": "Removes the planted boot script and prevents it running on the next start.",
+          "cli": "aws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --user-data Value= --region <REGION>",
+          "reversible": true,
+          "caution": "The user-data attribute can only be changed while the instance is stopped; capture the current user data first as evidence. ModifyInstanceAttribute covers many attributes, so confirm the finding is a user-data change."
+        }
+      ]
+    },
+    {
+      "id": "windows_password_retrieval",
+      "title": "Windows administrator password data retrieved",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Retrieving the encrypted local administrator password for a Windows instance is a credential-access step; paired with the matching private key it yields interactive access. A spike or retrieval by an unexpected principal is the signal.",
+      "hunt": {
+        "actions": [
+          "GetPasswordData"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Isolate the instance and rotate the administrator credential",
+          "why": "Contains possible interactive access and invalidates a password that may now be known.",
+          "cli": "aws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --groups <ISOLATION_SG_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "No AWS call un-does the read; rotate the Windows local administrator password out of band. Confirm the key pair used to launch the instance is still controlled by your team."
+        }
+      ]
+    },
+    {
+      "id": "volume_reattachment_exfil",
+      "title": "EBS volume detached and reattached elsewhere",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Detaching a volume from its instance and attaching it to an attacker-controlled instance lets the data be read offline, bypassing any guest-level access controls on the original host. The behaviour is the attach/detach pair.",
+      "hunt": {
+        "actions": [
+          "DetachVolume",
+          "AttachVolume"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Snapshot for evidence, then detach the volume from the unauthorized instance",
+          "why": "Cuts offline access to the data while preserving the volume state for investigation.",
+          "cli": "aws ec2 detach-volume --volume-id <VOLUME_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Take a snapshot before detaching; confirm the attachment target is not a legitimate instance (attach/detach are also routine operations)."
+        }
+      ]
+    },
+    {
+      "id": "key_pair_persistence",
+      "title": "EC2 key pair created or imported",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Creating a key pair, or importing an attacker-held public key, seeds a credential that instances launched afterward will trust for SSH, establishing durable access. Importing a key the attacker already holds the private half of is the stronger signal.",
+      "hunt": {
+        "actions": [
+          "CreateKeyPair",
+          "ImportKeyPair"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized key pair",
+          "why": "Prevents new launches from trusting the attacker key.",
+          "cli": "aws ec2 delete-key-pair --key-name <KEY_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Deleting the registered key does not remove the public key from authorized_keys on already-running hosts; rotate authorized_keys on affected instances as well."
         }
       ]
     }

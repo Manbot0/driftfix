@@ -12,9 +12,12 @@
       "rationale": "Changing a bucket policy or ACL, or removing a public-access block, is how buckets become internet-readable. The behaviour is the exposure change, independent of which bucket.",
       "hunt": {
         "actions": [
-          "PutBucketPolicy", "PutBucketAcl",
-          "DeletePublicAccessBlock", "DeleteAccountPublicAccessBlock",
-          "PutBucketPublicAccessBlock", "PutAccountPublicAccessBlock"
+          "PutBucketPolicy",
+          "PutBucketAcl",
+          "DeletePublicAccessBlock",
+          "DeleteAccountPublicAccessBlock",
+          "PutBucketPublicAccessBlock",
+          "PutAccountPublicAccessBlock"
         ],
         "mode": "any"
       },
@@ -42,7 +45,12 @@
       "log_source": "data",
       "rationale": "Large-scale GetObject / listing / Select activity is the signature of staging data for exfiltration. Requires S3 data-event logging to be visible.",
       "hunt": {
-        "actions": ["GetObject", "ListObjects", "ListObjectsV2", "SelectObjectContent"],
+        "actions": [
+          "GetObject",
+          "ListObjects",
+          "ListObjectsV2",
+          "SelectObjectContent"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -63,8 +71,11 @@
       "rationale": "Suspending versioning, deleting buckets/objects, or setting expiring lifecycle rules removes the ability to recover data -- the setup for extortion.",
       "hunt": {
         "actions": [
-          "PutBucketVersioning", "DeleteBucket", "DeleteObjects",
-          "PutBucketLifecycle", "PutBucketLifecycleConfiguration"
+          "PutBucketVersioning",
+          "DeleteBucket",
+          "DeleteObjects",
+          "PutBucketLifecycle",
+          "PutBucketLifecycleConfiguration"
         ],
         "mode": "any"
       },
@@ -91,7 +102,10 @@
       "severity": "high",
       "rationale": "Changing a bucket's default encryption to an attacker-controlled KMS key (or removing it) supports ransomware and data-access control by the attacker.",
       "hunt": {
-        "actions": ["PutBucketEncryption", "DeleteBucketEncryption"],
+        "actions": [
+          "PutBucketEncryption",
+          "DeleteBucketEncryption"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -110,7 +124,11 @@
       "severity": "high",
       "rationale": "Disabling bucket access logging or altering replication is defense evasion -- it blinds detection or redirects copies of objects.",
       "hunt": {
-        "actions": ["PutBucketLogging", "PutBucketReplication", "DeleteBucketReplication"],
+        "actions": [
+          "PutBucketLogging",
+          "PutBucketReplication",
+          "DeleteBucketReplication"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -119,6 +137,72 @@
           "why": "Restores the detective control the attacker disabled.",
           "cli": "aws s3api put-bucket-logging --bucket <BUCKET> --bucket-logging-status file://known-good-logging.json",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "inventory_recon_export",
+      "title": "S3 Inventory export to a new destination",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "An S3 Inventory configuration continuously writes a flat-file listing of object keys, sizes, encryption status and ACLs to a destination bucket the operator names. An attacker can point this at a bucket they control to repeatedly harvest object metadata for the whole bucket as stealthy persistence and reconnaissance, without ever touching the objects.",
+      "hunt": {
+        "actions": [
+          "PutBucketInventoryConfiguration"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized inventory configuration",
+          "why": "Stops the recurring export of object metadata to the attacker's destination bucket.",
+          "cli": "aws s3api delete-bucket-inventory-configuration --bucket <BUCKET> --id <INVENTORY_ID>",
+          "reversible": false,
+          "caution": "Capture the configuration first (get-bucket-inventory-configuration) for evidence, and review/lock down the destination bucket named in it; any metadata already written there is exposed."
+        }
+      ]
+    },
+    {
+      "id": "website_hosting_enabled",
+      "title": "Static website hosting / redirect configured",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Adding a website configuration turns on the bucket's website endpoint and can redirect all requests to an arbitrary host. On a bucket already serving public content this is a defacement and traffic-redirection vector, and it exposes an unauthenticated HTTP surface over the objects.",
+      "hunt": {
+        "actions": [
+          "PutBucketWebsite"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove the website configuration",
+          "why": "Disables the website endpoint and any attacker-defined redirect rules.",
+          "cli": "aws s3api delete-bucket-website --bucket <BUCKET>",
+          "reversible": false,
+          "caution": "Save the current website configuration first (get-bucket-website) for evidence; confirm no legitimate site depends on it."
+        }
+      ]
+    },
+    {
+      "id": "ownership_acl_reenable",
+      "title": "Object Ownership changed to re-enable ACLs",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Setting Object Ownership to BucketOwnerPreferred or ObjectWriter re-enables ACLs on a bucket where the secure default (BucketOwnerEnforced) had disabled them. This is a defense-evasion precursor that restores the ACL-based path to public or cross-account object exposure.",
+      "hunt": {
+        "actions": [
+          "PutBucketOwnershipControls"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore BucketOwnerEnforced object ownership",
+          "why": "Disables ACLs again so object access is governed only by policies you control.",
+          "cli": "aws s3api put-bucket-ownership-controls --bucket <BUCKET> --ownership-controls Rules=[{ObjectOwnership=BucketOwnerEnforced}]",
+          "reversible": true,
+          "caution": "Confirm no workload legitimately relies on ACLs before enforcing; pair with the public-access block."
         }
       ]
     }

@@ -13,7 +13,9 @@
       "log_source": "data",
       "rationale": "CreateInference on the Mantle endpoint is model invocation via OpenAI/Anthropic-compatible APIs or API keys. Unexpected use is LLMjacking (stolen-credential model abuse / cost) on a path that classic bedrock.amazonaws.com detections do not see.",
       "hunt": {
-        "actions": ["CreateInference"],
+        "actions": [
+          "CreateInference"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -23,6 +25,75 @@
           "cli": "# Remove bedrock-mantle:* from the principal's policy; rotate/disable the Bedrock API key in use",
           "reversible": true,
           "caution": "Mantle inference is a data event under bedrock-mantle.amazonaws.com -- detections filtering on bedrock.amazonaws.com or bedrock-runtime miss it; read these from the trail's S3 destination."
+        }
+      ]
+    },
+    {
+      "id": "mantle_reservation_cost_abuse",
+      "title": "Mantle throughput reservation created / modified",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Standing up or enlarging a Mantle reservation commits billable capacity independent of per-call inference, so a principal with stolen credentials can run up large, committed cost even when per-request abuse is throttled. These are control-plane events on a path classic bedrock.amazonaws.com detections do not watch.",
+      "hunt": {
+        "actions": [
+          "CreateReservation",
+          "UpdateReservation"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized reservation and scope down the principal",
+          "why": "Removes the committed, billable capacity and cuts the access that created it.",
+          "cli": "# Delete the reservation (DeleteReservation) and remove bedrock-mantle reservation permissions from the principal; reservations are committed, billable capacity",
+          "reversible": false,
+          "caution": "Confirm the reservation is not legitimate committed capacity before deleting; record its size and term for cost/evidence."
+        }
+      ]
+    },
+    {
+      "id": "mantle_finetuning_abuse",
+      "title": "Mantle fine-tuning / custom model created",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Uploading files and launching fine-tuning jobs stages data into the service and consumes expensive training compute, and leaves behind a private customized model. Unexpected fine-tuning activity is both a cost-abuse and a data-staging signal on the log-blind Mantle path.",
+      "hunt": {
+        "actions": [
+          "CreateFile",
+          "CreateFineTuningJob",
+          "CreateCustomizedModel"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Cancel the job, delete the uploaded files and custom model, and scope down access",
+          "why": "Stops the training spend and removes the staged data and attacker-created model artifact.",
+          "cli": "# Cancel the fine-tuning job (CancelFineTuningJob), delete uploaded files (DeleteFile) and the customized model (DeleteCustomizedModel); remove bedrock-mantle permissions from the principal",
+          "reversible": false,
+          "caution": "Preserve file/job/model metadata for evidence before deletion; review what data the uploaded files contained."
+        }
+      ]
+    },
+    {
+      "id": "mantle_retention_tampering",
+      "title": "Mantle account data retention changed",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Changing account-level data retention for Mantle can shorten how long its usage records are kept -- defense evasion that compounds an already log-blind path (Mantle inference is a data event most detections miss), shrinking the forensic window for LLMjacking.",
+      "hunt": {
+        "actions": [
+          "PutAccountDataRetention"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the approved retention setting and preserve existing records now",
+          "why": "Returns retention to policy and captures evidence before any shortened window expires.",
+          "cli": "# Reset data retention to the org-approved value (PutAccountDataRetention) and export existing Mantle events from the trail's S3 destination immediately",
+          "reversible": true,
+          "caution": "Rotate any Bedrock API keys/credentials used by the principal; confirm no records have already aged out."
         }
       ]
     }

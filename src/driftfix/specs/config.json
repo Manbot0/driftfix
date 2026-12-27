@@ -12,7 +12,11 @@
       "severity": "high",
       "rationale": "Stopping or deleting the configuration recorder or delivery channel halts the record of resource changes -- blinding drift and change detection.",
       "hunt": {
-        "actions": ["StopConfigurationRecorder", "DeleteConfigurationRecorder", "DeleteDeliveryChannel"],
+        "actions": [
+          "StopConfigurationRecorder",
+          "DeleteConfigurationRecorder",
+          "DeleteDeliveryChannel"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +36,10 @@
       "severity": "medium",
       "rationale": "Deleting rules or narrowing the recorder's resource scope quietly reduces compliance visibility while Config still appears active.",
       "hunt": {
-        "actions": ["DeleteConfigRule", "PutConfigurationRecorder"],
+        "actions": [
+          "DeleteConfigRule",
+          "PutConfigurationRecorder"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -40,6 +47,72 @@
           "action": "Restore the rule / full recorder scope",
           "why": "Re-establishes the compliance coverage the change removed.",
           "cli": "aws configservice put-configuration-recorder --configuration-recorder file://known-good-recorder.json --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "delivery_channel_redirected",
+      "title": "Config delivery channel repointed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Overwriting the delivery channel can redirect configuration snapshots and history to an attacker-controlled S3 bucket or SNS topic, or point them somewhere that silently breaks delivery, without deleting the channel outright.",
+      "hunt": {
+        "actions": [
+          "PutDeliveryChannel"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the known-good delivery channel",
+          "why": "Sends Config data back to the trusted bucket/topic and ends any exfiltration path.",
+          "cli": "aws configservice put-delivery-channel --delivery-channel file://known-good-delivery-channel.json --region <REGION>",
+          "reversible": true,
+          "caution": "Inspect the bucket and SNS topic the channel was pointed at before reverting."
+        }
+      ]
+    },
+    {
+      "id": "history_retention_reduced",
+      "title": "Config history retention shortened or removed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Shrinking or deleting the retention configuration makes AWS Config keep less configuration history, expiring the record of prior resource states an attacker wants erased.",
+      "hunt": {
+        "actions": [
+          "PutRetentionConfiguration",
+          "DeleteRetentionConfiguration"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the intended retention period",
+          "why": "Re-establishes how long Config keeps historical configuration items.",
+          "cli": "aws configservice put-retention-configuration --retention-period-in-days <DAYS> --region <REGION>",
+          "reversible": true,
+          "caution": "History already dropped by the shorter window cannot be restored."
+        }
+      ]
+    },
+    {
+      "id": "remediation_removed",
+      "title": "Config auto-remediation deleted",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "Deleting the remediation configuration attached to a Config rule stops noncompliant resources being auto-corrected, letting an attacker-introduced misconfiguration persist while the rule still appears present.",
+      "hunt": {
+        "actions": [
+          "DeleteRemediationConfiguration"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Recreate the remediation configuration",
+          "why": "Restores automatic correction of resources the rule flags as noncompliant.",
+          "cli": "aws configservice put-remediation-configurations --remediation-configurations file://known-good-remediation.json --region <REGION>",
           "reversible": true
         }
       ]

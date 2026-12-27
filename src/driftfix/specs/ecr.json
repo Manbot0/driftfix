@@ -12,7 +12,9 @@
       "severity": "high",
       "rationale": "Pushing an image (especially overwriting a known tag) can inject a backdoored container that downstream services then deploy -- a supply-chain compromise.",
       "hunt": {
-        "actions": ["PutImage"],
+        "actions": [
+          "PutImage"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -32,7 +34,10 @@
       "severity": "high",
       "rationale": "Setting a repository or registry policy can grant other accounts pull (image theft) or push (poisoning) access.",
       "hunt": {
-        "actions": ["SetRepositoryPolicy", "PutRegistryPolicy"],
+        "actions": [
+          "SetRepositoryPolicy",
+          "PutRegistryPolicy"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -51,7 +56,10 @@
       "severity": "medium",
       "rationale": "Bulk image deletion or deleting a repository disrupts deployment and can be an anti-recovery move.",
       "hunt": {
-        "actions": ["BatchDeleteImage", "DeleteRepository"],
+        "actions": [
+          "BatchDeleteImage",
+          "DeleteRepository"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -60,6 +68,72 @@
           "why": "Confirms whether the deletion was authorized; images must be re-pushed from source.",
           "cli": "# Review the caller in the finding; re-push affected images from CI",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "registry_replication_exfil",
+      "title": "Registry replication configured to another account/region",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Setting a registry replication configuration continuously copies images to a destination registry the attacker chooses, including other accounts or regions, exfiltrating container images on an ongoing basis.",
+      "hunt": {
+        "actions": [
+          "PutReplicationConfiguration"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Clear the replication configuration",
+          "why": "Stops further copies of images leaving to the attacker destination.",
+          "cli": "aws ecr put-replication-configuration --replication-configuration '{\"rules\":[]}' --region <REGION>",
+          "reversible": true,
+          "caution": "Images already replicated remain in the destination; confirm whether any destination is a legitimate DR/mirror target before removing."
+        }
+      ]
+    },
+    {
+      "id": "pull_through_cache_rule",
+      "title": "Pull-through cache rule added for an upstream registry",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "A pull-through cache rule makes the private registry transparently fetch and cache images from an attacker-chosen upstream source, so poisoned upstream images land under a trusted ECR namespace and are deployed as if first-party.",
+      "hunt": {
+        "actions": [
+          "CreatePullThroughCacheRule"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unauthorized pull-through cache rule",
+          "why": "Stops the registry from sourcing images from the attacker-chosen upstream.",
+          "cli": "aws ecr delete-pull-through-cache-rule --ecr-repository-prefix <PREFIX> --region <REGION>",
+          "reversible": false,
+          "caution": "Confirm the rule is not a sanctioned mirror; audit images already cached under the prefix before trusting them."
+        }
+      ]
+    },
+    {
+      "id": "lifecycle_policy_destruction",
+      "title": "Lifecycle policy set to expire images",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "A lifecycle policy can be written to expire images automatically, giving a delayed, self-executing way to destroy images and disrupt recovery without an explicit delete call.",
+      "hunt": {
+        "actions": [
+          "PutLifecyclePolicy"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Remove or restore the lifecycle policy",
+          "why": "Stops further automated expiry of images in the repository.",
+          "cli": "aws ecr delete-lifecycle-policy --repository-name <REPO> --region <REGION>",
+          "reversible": true,
+          "caution": "Images already expired cannot be recovered and must be re-pushed from CI; confirm the policy change against your known-good baseline."
         }
       ]
     }

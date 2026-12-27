@@ -12,11 +12,23 @@
       "severity": "high",
       "rationale": "Creating a function or updating its code/configuration is how an attacker plants persistent, credential-bearing code. The behaviour is the code/config mutation.",
       "hunt": {
-        "actions": ["CreateFunction", "UpdateFunctionCode", "UpdateFunctionConfiguration", "PublishLayerVersion"],
-        "prefixes": ["CreateFunction20", "UpdateFunctionCode", "UpdateFunctionConfiguration", "PublishLayerVersion"],
+        "actions": [
+          "CreateFunction",
+          "UpdateFunctionCode",
+          "UpdateFunctionConfiguration",
+          "PublishLayerVersion"
+        ],
+        "prefixes": [
+          "CreateFunction20",
+          "UpdateFunctionCode",
+          "UpdateFunctionConfiguration",
+          "PublishLayerVersion"
+        ],
         "mode": "any"
       },
-      "references": ["https://docs.aws.amazon.com/lambda/latest/dg/logging-using-cloudtrail.html"],
+      "references": [
+        "https://docs.aws.amazon.com/lambda/latest/dg/logging-using-cloudtrail.html"
+      ],
       "containment": [
         {
           "action": "Throttle the function to zero concurrency",
@@ -34,8 +46,18 @@
       "severity": "high",
       "rationale": "Adding a resource-policy permission, a public function URL, or a layer-version permission lets an outside principal invoke the function or read its layers.",
       "hunt": {
-        "actions": ["AddPermission", "CreateFunctionUrlConfig", "UpdateFunctionUrlConfig", "AddLayerVersionPermission"],
-        "prefixes": ["AddPermission", "CreateFunctionUrlConfig", "UpdateFunctionUrlConfig", "AddLayerVersionPermission"],
+        "actions": [
+          "AddPermission",
+          "CreateFunctionUrlConfig",
+          "UpdateFunctionUrlConfig",
+          "AddLayerVersionPermission"
+        ],
+        "prefixes": [
+          "AddPermission",
+          "CreateFunctionUrlConfig",
+          "UpdateFunctionUrlConfig",
+          "AddLayerVersionPermission"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -55,8 +77,14 @@
       "severity": "medium",
       "rationale": "Creating an event-source mapping wires a function to a stream/queue the attacker controls or wants to process, enabling automated, persistent execution.",
       "hunt": {
-        "actions": ["CreateEventSourceMapping", "UpdateEventSourceMapping"],
-        "prefixes": ["CreateEventSourceMapping", "UpdateEventSourceMapping"],
+        "actions": [
+          "CreateEventSourceMapping",
+          "UpdateEventSourceMapping"
+        ],
+        "prefixes": [
+          "CreateEventSourceMapping",
+          "UpdateEventSourceMapping"
+        ],
         "mode": "any"
       },
       "containment": [
@@ -66,6 +94,59 @@
           "cli": "aws lambda delete-event-source-mapping --uuid <MAPPING_UUID> --region <REGION>",
           "reversible": false,
           "caution": "Confirm the mapping is not part of a legitimate pipeline first."
+        }
+      ]
+    },
+    {
+      "id": "code_exfiltration",
+      "title": "Function deployment package downloaded",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "GetFunction returns a short-lived pre-signed URL to download the function's deployment package, so it can exfiltrate source code and any hard-coded secrets without altering the function. Unexpected callers or bulk retrieval across functions is the signal.",
+      "hunt": {
+        "actions": [
+          "GetFunction"
+        ],
+        "prefixes": [
+          "GetFunction20"
+        ],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/lambda/latest/dg/logging-using-cloudtrail.html"
+      ],
+      "containment": [
+        {
+          "action": "Treat the function code and its secrets as exposed",
+          "why": "The package contents, including any embedded credentials and the execution-role identity, must be considered compromised.",
+          "cli": "# Rotate any secrets embedded in the function and its execution-role credentials; restrict lambda:GetFunction to intended principals",
+          "reversible": false,
+          "caution": "The download cannot be recalled. GetFunction is also issued by consoles and deploy tooling, so scope on principal and volume."
+        }
+      ]
+    },
+    {
+      "id": "function_destruction",
+      "title": "Function deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Deleting a function removes all its versions and aliases and cannot be reversed; done in bulk it is destructive/anti-recovery activity or removal of a workload after abuse.",
+      "hunt": {
+        "actions": [
+          "DeleteFunction"
+        ],
+        "prefixes": [
+          "DeleteFunction20"
+        ],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Redeploy from source control / IaC and review the actor",
+          "why": "A deleted function is unrecoverable and must be rebuilt from its source of truth; confirm whether the deletion was authorized.",
+          "cli": "# Redeploy the affected function(s) from source/IaC; a deleted Lambda function cannot be recovered",
+          "reversible": false,
+          "caution": "Check for a wider deletion spree across functions and other services before rebuilding."
         }
       ]
     }
