@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import signals
-from ..cloudtrail import ParsedEvent, lookup_events
+from ..cloudtrail import ParsedEvent, collect_management_events, resolve_regions
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
 
@@ -81,21 +81,19 @@ def identify_principal(ctx: IncidentContext) -> None:
 
 
 def collect_activity(ctx: IncidentContext) -> None:
-    ct = ctx.client("cloudtrail")
     attributes = [
         {"AttributeKey": "AccessKeyId", "AttributeValue": ctx.params["access_key_id"]}
     ]
-    ctx.record_call(
-        "cloudtrail",
-        "LookupEvents",
-        {"LookupAttributes": attributes, "lookback_days": ctx.params["lookback_days"]},
-        "Retrieve every management event attributed to this access key to "
-        "reconstruct what it did.",
-    )
-    events = lookup_events(
-        ct,
+    # Sweep every enabled region, us-east-1 first. LookupEvents is per-region and
+    # IAM/STS events (the persistence and privilege-escalation signal) surface in
+    # us-east-1, so a single-region search can miss the attack chain entirely.
+    regions = ctx.params.get("regions") or resolve_regions(ctx)
+    events = collect_management_events(
+        ctx,
         lookback_days=ctx.params["lookback_days"],
+        regions=regions,
         attributes=attributes,
+        step="collect_activity",
     )
     ctx.cache["events"] = events
     for ev in events:
@@ -105,15 +103,17 @@ def collect_activity(ctx: IncidentContext) -> None:
             source_ip=ev.source_ip,
             detail=(f"error={ev.error_code}" if ev.error_code else ""),
         )
+    swept = ctx.cache.get("collection_stats", {}).get("regions_queried", list(regions))
     ctx.bundle.add_finding(
         step="collect_activity",
         severity=Severity.INFO,
         title="Activity collected",
         detail=(
             f"Found {len(events)} CloudTrail events for this key over the last "
-            f"{ctx.params['lookback_days']} days."
+            f"{ctx.params['lookback_days']} days across {len(swept)} region(s) "
+            "(us-east-1 first, where global IAM/STS events are recorded)."
         ),
-        evidence=[{"event_count": len(events)}],
+        evidence=[{"event_count": len(events), "regions_queried": swept}],
     )
 
 
@@ -250,11 +250,13 @@ def run(
     access_key_id: str,
     lookback_days: int = 14,
     region: str | None = None,
+    regions: list[str] | None = None,
 ) -> EvidenceBundle:
     params = {
         "access_key_id": access_key_id,
         "lookback_days": lookback_days,
         "region": region,
+        "regions": regions,
     }
     return run_playbook(SCENARIO, build_playbook(), session, params)
 

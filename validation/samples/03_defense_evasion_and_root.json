@@ -1,0 +1,28 @@
+{
+  "name": "defense-evasion-and-root",
+  "description": "GuardDuty-equivalent signatures: CloudTrail StopLogging (Stealth:IAMUser/CloudTrailLoggingDisabled, HIGH) and root-identity API use (Policy:IAMUser/RootCredentialUsage, MEDIUM).",
+  "scenario": "guardduty_signatures",
+  "params": {
+    "lookback_days": 14,
+    "regions": ["us-east-1"]
+  },
+  "responses": {
+    "sts:get_caller_identity": {
+      "Account": "123456789012",
+      "Arn": "arn:aws:iam::123456789012:user/ir"
+    }
+  },
+  "events_by_region": {
+    "us-east-1": [
+      {"name": "StopLogging", "ip": "198.51.100.5", "time": "2026-12-21T03:00:00+00:00", "source": "cloudtrail.amazonaws.com"},
+      {"name": "ConsoleLogin", "ip": "198.51.100.5", "time": "2026-12-21T03:01:00+00:00", "identity": {"type": "Root"}}
+    ]
+  },
+  "expect": {
+    "highest_severity": "high",
+    "findings": {
+      "cloudtrail_logging_disabled": "high",
+      "root_credential_usage": "medium"
+    }
+  }
+}

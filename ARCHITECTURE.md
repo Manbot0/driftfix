@@ -154,8 +154,13 @@ Before going public, every layer must clear:
 
 1. **Coverage** — the spec library spans the services that matter, and coverage
    discovery reports blind spots honestly.
-2. **Live validation** — detections confirmed against real CloudTrail / data-event
-   / CloudWatch logs, and every action name confirmed against a live log sample
-   (not just docs).
+2. **Validation** — a hermetic regression suite (`validation/`,
+   `python -m validation.run_validation`, also run under pytest) confirms each
+   detection path turns a known set of CloudTrail records into the expected
+   findings, with positive and negative controls. Those records are
+   representative, not a live pentest: confirming detections against a real
+   account's logs (and every action name against a live log sample, not just
+   docs) remains an operator step, which the suite's fixture format is built to
+   accept.
 3. **Clean-room pass** — no secrets, and no identifying metadata anywhere in code,
    history, or commit authorship.

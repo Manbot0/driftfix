@@ -73,7 +73,7 @@ def test_every_tool_has_a_description():
     "tool, kwargs, scenario, region, args",
     [
         ("investigate_compromised_credential", {"access_key_id": "AKIAEXAMPLE"},
-         "compromised_credential", None, ("AKIAEXAMPLE", 14, None)),
+         "compromised_credential", None, ("AKIAEXAMPLE", 14, None, None)),
         ("baseline_account", {}, "hunter", "us-east-1", (14, "us-east-1", None)),
         ("detect_foothold", {"lookback_days": 30}, "foothold", "us-east-1",
          (30, "us-east-1")),

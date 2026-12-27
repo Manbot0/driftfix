@@ -33,19 +33,25 @@ def investigate_compromised_credential(
     access_key_id: str,
     lookback_days: int = 14,
     region: str | None = None,
+    regions: list[str] | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Investigate a suspected-compromised IAM access key (read-only).
 
-    Runs a fixed playbook: identify the owning principal, pull the CloudTrail
-    management events attributed to the key (one region, bounded sample), analyse source IPs, and check for persistence,
-    privilege escalation, and lateral movement.
+    Runs a fixed playbook: identify the owning principal, sweep the CloudTrail
+    management events attributed to the key across every enabled region
+    (us-east-1 first, where global IAM/STS events surface), analyse source IPs,
+    and check for persistence, privilege escalation, and lateral movement.
 
     Args:
         access_key_id: The suspect access key ID (e.g. "AKIA...").
         lookback_days: How far back to search CloudTrail (max 90 days).
-        region: AWS region for the CloudTrail/IAM clients. Defaults to the
-            session's configured region. IAM events are recorded in us-east-1.
+        region: AWS region for the IAM client and the default used to enumerate
+            regions. Defaults to the session's configured region.
+        regions: Explicit regions to sweep for the key's activity; when omitted,
+            the account's enabled regions are enumerated automatically. The sweep
+            always visits us-east-1 first, so global IAM/STS activity is not
+            missed even when another region is the default.
         profile: Optional named AWS profile to use for credentials.
 
     Returns:
@@ -53,7 +59,9 @@ def investigate_compromised_credential(
         timeline, the audit trail of AWS calls made, and any per-step errors.
     """
     session = GuardedSession(region=region, profile=profile)
-    bundle = compromised_credential.run(session, access_key_id, lookback_days, region)
+    bundle = compromised_credential.run(
+        session, access_key_id, lookback_days, region, regions
+    )
     return bundle.to_dict()
 
 

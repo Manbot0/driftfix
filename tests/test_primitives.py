@@ -153,6 +153,40 @@ def test_shared_event_budget_leaves_later_regions_unqueried():
     assert [c[2]["region"] for c in ctx.calls] == ["us-east-1"]
 
 
+class _BundleCtx(_Ctx):
+    """_Ctx with the cache and bundle collect_management_events writes to."""
+
+    def __init__(self, client, params=None):
+        super().__init__(client, params)
+        self.cache: dict = {}
+        self.bundle = EvidenceBundle(scenario="t")
+
+
+def test_truncated_sweep_records_stats_and_adds_a_finding():
+    ctx = _BundleCtx(_Paged(per_page=5))
+    cloudtrail.collect_management_events(
+        ctx, lookback_days=1, regions=["eu-west-1", "us-east-1"], budget=3)
+    stats = ctx.cache["collection_stats"]
+    assert stats["regions_queried"] == ["us-east-1"]       # us-east-1 swept first
+    assert "eu-west-1" in stats["regions_skipped"]
+    assert stats["complete"] is False
+    trunc = [f for f in ctx.bundle.findings if f.step == "collect_management_events"]
+    assert trunc and trunc[0].severity is Severity.MEDIUM
+    assert "partial sample" in trunc[0].title
+
+
+def test_complete_sweep_adds_no_truncation_finding():
+    class _OnePage:
+        def lookup_events(self, **kwargs):
+            return {"Events": [{"EventName": "X"}]}  # no NextToken -> exhausted
+
+    ctx = _BundleCtx(_OnePage())
+    cloudtrail.collect_management_events(
+        ctx, lookback_days=1, regions=["us-east-1"], budget=100)
+    assert ctx.cache["collection_stats"]["complete"] is True
+    assert [f for f in ctx.bundle.findings if f.step == "collect_management_events"] == []
+
+
 # --- runner and evidence -----------------------------------------------------
 
 

@@ -4,17 +4,22 @@ Before trusting a quiet result, find out whether the logs that would reveal the
 activity are even on. This module enumerates the account's logging posture
 (CloudTrail trails + their status and event selectors, and AWS Config recorder
 status) using only read-only calls, then derives -- deterministically -- whether
-each scenario in a service spec is **covered** (its events would be logged) or
-**blind** (the required logging is off, so a quiet result proves nothing).
+each scenario in a service spec is **readable** by this engine within the 90-day
+window (with any retention caveat) or **blind** (this engine cannot read it at
+all, so a quiet result proves nothing).
 
 Key facts this encodes:
-- A management-event scenario is covered when at least one trail is actively
-  logging management events. ReadWriteType and single- vs multi-region are
-  surfaced as caveats (write-only trails miss read calls; a single-region trail
-  is blind in regions without a trail).
-- A data-event scenario (log_source=data) is covered only when CloudTrail data
-  events are enabled for that service's resource type (e.g. AWS::S3::Object).
-  Data events are off by default, so these are blind unless explicitly turned on.
+- This engine reads management events through CloudTrail ``LookupEvents`` / event
+  history, which is on by default and holds the last 90 days of management events
+  in every Region, independent of any trail. So a management-event scenario is
+  readable within 90 days even when no trail exists. Trail posture (whether a
+  trail logs management events, write-only vs all, single- vs multi-region) is
+  surfaced as a *retention* caveat -- what is kept beyond 90 days -- not as a
+  blind spot in what the playbooks can read right now.
+- A data-event scenario (log_source=data) is never readable by this engine:
+  ``LookupEvents`` returns management events only. It is reported blind, and the
+  reason distinguishes whether the data is at least being recorded (data events
+  enabled, so the ``-extended`` Athena path could read it) from not logged at all.
 
 Discovery is defensive: any call that fails is recorded and the posture is
 marked partially unavailable rather than raising.
@@ -191,19 +196,27 @@ def coverage_for_spec(posture: dict[str, Any], spec: dict[str, Any]) -> list[dic
                     f"BLIND: data events for {rtype} are not enabled, and this "
                     "engine reads management events only.")
         else:
+            # Management events for the last 90 days are always readable here via
+            # event history -- trail or no trail. Trail posture only governs what
+            # is retained beyond that 90-day window.
+            covered = True
+            reason = (
+                "Readable: CloudTrail event history (LookupEvents) returns the last "
+                "90 days of management events per Region, on by default and "
+                "independent of any trail."
+            )
+            caveats = []
             if not mgmt_logged:
-                covered, reason = False, "BLIND: no trail is logging management events."
-            else:
-                caveats = []
-                if rw == {"WriteOnly"}:
-                    caveats.append("trails log write-only, so read-type calls may be missed")
-                if not multi_region:
-                    caveats.append("only single-region trail(s) logging; regions without a "
-                                   "trail are blind")
-                covered = True
-                reason = "Management events are logged."
-                if caveats:
-                    reason += " Caveat: " + "; ".join(caveats) + "."
+                caveats.append("no trail is logging management events, so nothing is "
+                               "retained beyond the 90-day event-history window")
+            elif rw == {"WriteOnly"}:
+                caveats.append("the logging trail(s) are write-only, so read-type "
+                               "management events are kept only within the 90-day window")
+            if not multi_region:
+                caveats.append("trail logging is single-region, so beyond 90 days only "
+                               "its home Region is retained")
+            if caveats:
+                reason += " Retention caveat: " + "; ".join(caveats) + "."
         results.append({
             "scenario": sid, "kind": sc.get("kind"), "severity": sc.get("severity"),
             "covered": covered, "reason": reason,
@@ -220,15 +233,18 @@ def add_coverage_finding(ctx: Any, spec: dict[str, Any]) -> list[dict[str, Any]]
 
     blind = [c for c in coverage if not c["covered"]]
     severity = Severity.MEDIUM if blind else Severity.INFO
-    if not posture.get("management_events_logged") and not posture.get("trails"):
-        severity = Severity.HIGH  # cannot see the posture at all
-    title = (f"{len(blind)} of {len(coverage)} scenario(s) are blind"
-             if blind else "All scenarios are covered by current logging")
+    if posture.get("errors") and not posture.get("trails"):
+        # Could not read the logging posture at all (likely missing permissions);
+        # management events are still readable, but retention can't be confirmed.
+        severity = max(severity, Severity.LOW, key=lambda s: s.rank)
+    title = (f"{len(blind)} of {len(coverage)} scenario(s) are blind to this engine"
+             if blind else "All scenarios are readable within the 90-day window")
     ctx.bundle.add_finding(
         "logging_coverage", severity, title,
-        "Logging posture determines what these detections can actually see. "
-        "Scenarios marked BLIND have their required logging turned off, so a "
-        "quiet result for them does not mean all-clear.",
+        "What these detections can see. Management scenarios are readable for the "
+        "last 90 days via CloudTrail event history regardless of trails; scenarios "
+        "marked BLIND (data-event scenarios) cannot be read by this engine at all, "
+        "so a quiet result for them does not mean all-clear.",
         evidence=[
             {"posture": {
                 "management_events_logged": posture.get("management_events_logged"),

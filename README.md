@@ -75,7 +75,9 @@ attack chain:
 
 1. **identify_principal** — whose key is it, last used when/where?
 2. **collect_activity** — CloudTrail management events attributed to the key,
-   **in one region only** (see [Limits](#%EF%B8%8F-limits-read-before-trusting-a-quiet-result)).
+   swept across every enabled region **us-east-1 first** (where global IAM/STS
+   events surface), so the persistence/privesc chain isn't missed when the
+   default region differs (see [Limits](#%EF%B8%8F-limits-read-before-trusting-a-quiet-result)).
 3. **source_analysis** — distinct source IPs / user agents (fan-out signal).
 4. **persistence_check** — new users / keys / login profiles created.
 5. **privilege_escalation** — policy attachments and permission grants.
@@ -296,22 +298,19 @@ A quiet result only means something if the relevant logs are on. This step
 enumerates the account's logging posture with read-only calls — CloudTrail
 trails, their logging status and event selectors (management vs data events,
 read/write type, multi-region), and AWS Config recorder status — then derives,
-per scenario, whether it is **covered** or **blind**:
+per scenario, whether it is **readable** (and with what retention caveat) or
+**blind**:
 
-- A **management-event** scenario is covered when a trail is actively logging
-  management events (with caveats surfaced: write-only trails miss read calls; a
-  single-region trail is blind in regions without one).
-- A **data-event** scenario (`log_source: data`, e.g. S3 object reads) is covered
-  only when CloudTrail data events are enabled for that service's resource type
-  (`AWS::S3::Object`, …). Data events are off by default, so these are blind
-  unless explicitly turned on.
-
-> **The management-event labels are conservative for this engine.** AWS
-> documents that CloudTrail [event history](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html),
-> which `LookupEvents` reads, holds the last 90 days of management events whether
-> or not any trail exists. So "BLIND: no trail is logging management events" (and
-> the write-only / single-region caveats) describes your *trail* logging and
-> long-term retention, not what these playbooks can read for the last 90 days.
+- A **management-event** scenario is always readable within the last 90 days:
+  CloudTrail [event history](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html),
+  which `LookupEvents` reads, is on by default and independent of any trail. Trail
+  posture is surfaced as a **retention caveat** — what is kept beyond 90 days (no
+  management trail → nothing retained past the window; write-only → read-type
+  events only within the window; single-region → only the home Region beyond it).
+- A **data-event** scenario (`log_source: data`, e.g. S3 object reads) is **blind
+  to this engine**: `LookupEvents` returns management events only. The reason says
+  whether the data is at least being recorded (data events enabled → the
+  `-extended` Athena path could read it) or not logged at all.
 
 `run_service_playbook` runs this first (unless `check_coverage=false`) and labels
 findings accordingly, so a BLIND scenario with no hits is never mistaken for
@@ -356,16 +355,15 @@ is filled into the CLI.
 - **Management events only.** Data events are never read.
 - **Bounded collection, newest first.** Each region's `LookupEvents` query stops
   at about 1,000 events (20 pages of 50). The multi-region tools also share a cap
-  of 2,000 events: once it is reached, **remaining regions are not queried at
-  all**, and that can include `us-east-1`, where global IAM events are recorded.
-  On a busy account the requested `lookback_days` may not be reached. The result
-  does not currently flag truncation. Narrow with `regions` and check the audit
-  trail (`actions`) for which regions were queried.
-- **Single-region tools.** `investigate_compromised_credential` queries one
-  region: `region` if given, otherwise your configured default. IAM events are
-  recorded in `us-east-1`, so pass `region="us-east-1"` to catch new users, keys
-  and policy grants, and run again for other regions. `detect_foothold` also
-  queries one region (default `us-east-1`).
+  of 2,000 events. `us-east-1` is **always swept first** (global IAM/STS events
+  surface there), and when a bound stops the sweep — the budget is hit and later
+  regions go unqueried, or a region's pagination caps out — the engine adds a
+  **MEDIUM truncation finding** naming what was skipped, and records per-region
+  coverage stats, so a partial sample is never read as all-clear. Narrow with
+  `regions` or a shorter `lookback_days` and re-run to cover the rest.
+- **Single-region tools.** `investigate_compromised_credential` now sweeps every
+  enabled region (us-east-1 first) by default; pass `regions` to scope it.
+  `detect_foothold` still queries one region (default `us-east-1`).
 - **90 days** is the most `LookupEvents` can return.
 - **SSM results are partial on large hosts.** Inventory and command history read
   the first page only, for at most 50 hosts; collection plans cover at most 25.
@@ -515,6 +513,7 @@ src/driftfix/
 └── specs/               # per-service playbook data (+ SCHEMA.md)
 policies/                # least-privilege IAM policy + docs
 docs/                    # design notes (the unbuilt SSM executor)
+validation/              # hermetic replay suite: samples + expected findings
 tests/                   # hermetic, fake-client tests
 ```
 

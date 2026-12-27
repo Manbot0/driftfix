@@ -66,20 +66,64 @@ class FakeCloudTrail:
         return {"Events": self._events}
 
 
-class FakeSession:
-    def __init__(self, clients):
-        self._clients = clients
+class FakeEC2:
+    def __init__(self, regions):
+        self._regions = regions
 
-    def client(self, service):
-        return self._clients[service]
+    def describe_regions(self, **kwargs):
+        return {"Regions": [{"RegionName": r, "OptInStatus": "opt-in-not-required"}
+                            for r in self._regions]}
+
+
+class FakeSession:
+    """Serves a per-region CloudTrail client, plus IAM and EC2.
+
+    ``events_by_region`` maps a region to the events its CloudTrail returns, so a
+    test can place IAM activity in us-east-1 (where global events surface) and
+    confirm the sweep reaches it.
+    """
+
+    def __init__(self, events_by_region, extra_keys=0, regions=None):
+        self._events_by_region = events_by_region
+        self._iam = FakeIAM(extra_keys=extra_keys)
+        self._ec2 = FakeEC2(regions or list(events_by_region) or ["us-east-1"])
+
+    def client(self, service, region=None):
+        if service == "iam":
+            return self._iam
+        if service == "ec2":
+            return self._ec2
+        if service == "cloudtrail":
+            return FakeCloudTrail(self._events_by_region.get(region, []))
+        raise KeyError(service)
 
 
 def _run(events, extra_keys=0):
-    session = FakeSession({
-        "iam": FakeIAM(extra_keys=extra_keys),
-        "cloudtrail": FakeCloudTrail(events),
-    })
+    # All fixture events carry awsRegion us-east-1, so place them there and sweep
+    # that one region; the counts then match a single-region investigation.
+    session = FakeSession({"us-east-1": events}, extra_keys=extra_keys,
+                          regions=["us-east-1"])
     return cc.run(session, KEY, lookback_days=14)
+
+
+def test_sweep_visits_us_east_1_first_and_catches_iam_activity():
+    # The persistence signal (CreateUser, a global IAM event) is only in
+    # us-east-1; a benign event sits in eu-west-1. A correct sweep reaches both
+    # and queries us-east-1 first.
+    events = {
+        "us-east-1": [_ct_event("CreateUser", "198.51.100.5", "2026-12-21T02:00:00+00:00")],
+        "eu-west-1": [_ct_event("DescribeInstances", "203.0.113.10", "2026-12-20T10:00:00+00:00")],
+    }
+    session = FakeSession(events, regions=["eu-west-1", "us-east-1"])
+    bundle = cc.run(session, KEY, lookback_days=14, regions=["eu-west-1", "us-east-1"]).to_dict()
+
+    ct_regions = [a["parameters"]["region"] for a in bundle["actions"]
+                  if a["operation"] == "LookupEvents"]
+    assert ct_regions[0] == "us-east-1"            # global-event region swept first
+    assert set(ct_regions) == {"us-east-1", "eu-west-1"}
+    steps = {f["step"]: f["severity"] for f in bundle["findings"]}
+    assert steps["persistence_check"] == Severity.HIGH.value
+    assert bundle["errors"] == []
 
 
 def test_clean_credential_is_low_severity():

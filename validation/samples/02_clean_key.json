@@ -1,0 +1,36 @@
+{
+  "name": "clean-key-no-abuse",
+  "description": "Negative control: a key used read-only from a single IP shows no persistence, privilege escalation or lateral movement.",
+  "scenario": "compromised_credential",
+  "params": {
+    "access_key_id": "AKIAEXAMPLE1234567",
+    "lookback_days": 14,
+    "regions": ["us-east-1"]
+  },
+  "responses": {
+    "iam:get_access_key_last_used": {
+      "UserName": "deploy-bot",
+      "AccessKeyLastUsed": {"ServiceName": "s3", "Region": "us-east-1"}
+    },
+    "iam:list_access_keys": {
+      "AccessKeyMetadata": [
+        {"UserName": "deploy-bot", "AccessKeyId": "AKIAEXAMPLE1234567", "Status": "Active"}
+      ]
+    }
+  },
+  "events_by_region": {
+    "us-east-1": [
+      {"name": "DescribeInstances", "ip": "203.0.113.10", "time": "2026-12-20T10:00:00+00:00"},
+      {"name": "ListBuckets", "ip": "203.0.113.10", "time": "2026-12-20T10:05:00+00:00"}
+    ]
+  },
+  "expect": {
+    "highest_severity": "info",
+    "findings": {
+      "source_analysis": "info",
+      "persistence_check": "info",
+      "privilege_escalation": "info",
+      "lateral_movement": "info"
+    }
+  }
+}

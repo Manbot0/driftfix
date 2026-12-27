@@ -83,11 +83,16 @@ def test_management_scenario_covered_when_trail_logs():
     assert cov["privilege_escalation"]["covered"] is True
 
 
-def test_management_scenario_blind_when_no_management_logging():
+def test_management_scenario_readable_even_without_a_trail():
+    # No trail logging management events: still readable via the 90-day event
+    # history, with a retention caveat -- never a blind spot for this engine.
     p = _posture(FakeCloudTrail(MULTIREGION_MGMT, mgmt=False))
     cov = {c["scenario"]: c for c in coverage.coverage_for_spec(p, spec.load_spec("iam"))}
-    assert cov["privilege_escalation"]["covered"] is False
-    assert "BLIND" in cov["privilege_escalation"]["reason"]
+    assert cov["privilege_escalation"]["covered"] is True
+    reason = cov["privilege_escalation"]["reason"]
+    assert "90 days" in reason
+    assert "Retention caveat" in reason
+    assert "BLIND" not in reason
 
 
 def test_s3_data_scenario_blind_without_data_events():
