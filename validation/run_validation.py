@@ -23,7 +23,12 @@ except ImportError:  # pragma: no cover - script invocation
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from replay import ReplaySession
 
-from driftfix.scenarios import compromised_credential, guardduty_signatures
+from driftfix.scenarios import (
+    compromised_credential,
+    foothold,
+    guardduty_signatures,
+    imds,
+)
 
 SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
 
@@ -47,6 +52,19 @@ def _dispatch(sample: dict, session: ReplaySession):
             p.get("region"),
             p.get("regions"),
             p.get("compute_roles"),
+        )
+    if name == "foothold":
+        return foothold.run(
+            session,
+            p.get("lookback_days", 14),
+            p.get("region"),
+        )
+    if name == "imds":
+        return imds.run(
+            session,
+            p.get("lookback_days", 14),
+            p.get("region"),
+            p.get("regions"),
         )
     raise ValueError(f"validation: unknown scenario {name!r}")
 

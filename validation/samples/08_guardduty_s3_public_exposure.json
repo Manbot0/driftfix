@@ -1,0 +1,19 @@
+{
+  "name": "guardduty-s3-public-exposure",
+  "description": "S3 exposure signatures (GuardDuty Policy:S3/BucketBlockPublicAccessDisabled + Policy:S3/BucketAnonymousAccessGranted): Block Public Access is turned off on a bucket, then a bucket policy grants a wildcard Principal (anyone on the internet). Both succeed.",
+  "scenario": "guardduty_signatures",
+  "params": {"lookback_days": 14, "region": "us-east-1", "regions": ["us-east-1"]},
+  "events_by_region": {
+    "us-east-1": [
+      {"name": "PutPublicAccessBlock", "ip": "198.51.100.40", "time": "2026-12-23T11:00:00+00:00", "source": "s3.amazonaws.com", "request_parameters": {"PublicAccessBlockConfiguration": {"BlockPublicAcls": false, "IgnorePublicAcls": false, "BlockPublicPolicy": false, "RestrictPublicBuckets": false}}},
+      {"name": "PutBucketPolicy", "ip": "198.51.100.40", "time": "2026-12-23T11:01:00+00:00", "source": "s3.amazonaws.com", "request_parameters": {"bucketPolicy": {"Statement": [{"Effect": "Allow", "Principal": "*", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::victim-bucket/*"}]}}}
+    ]
+  },
+  "expect": {
+    "highest_severity": "high",
+    "findings": {
+      "s3_public_access_granted": "high",
+      "s3_block_public_access_disabled": "medium"
+    }
+  }
+}

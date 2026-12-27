@@ -1,0 +1,20 @@
+{
+  "name": "foothold-lambda-backdoor-and-log-tamper",
+  "description": "Persistence-as-a-service (shape from Datadog 'Tales from the cloud trenches'): an IAM policy attach driven from Lambda code (userAgent exec-env/AWS_Lambda) that keeps re-granting access, plus a CloudTrail StopLogging to blind detection. Both succeed.",
+  "scenario": "foothold",
+  "params": {"lookback_days": 14, "region": "us-east-1"},
+  "events_by_region": {
+    "us-east-1": [
+      {"name": "AttachUserPolicy", "ip": "198.51.100.23", "time": "2026-12-22T09:00:00+00:00", "agent": "exec-env/AWS_Lambda aws-sdk-python/1.26", "request_parameters": {"policyArn": "arn:aws:iam::123456789012:policy/team-write"}},
+      {"name": "StopLogging", "ip": "198.51.100.23", "time": "2026-12-22T09:05:00+00:00", "source": "cloudtrail.amazonaws.com"}
+    ]
+  },
+  "expect": {
+    "highest_severity": "critical",
+    "findings": {
+      "lambda_backdoor": "critical",
+      "privilege_grants": "high",
+      "control_tampering": "critical"
+    }
+  }
+}

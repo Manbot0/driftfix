@@ -1,0 +1,21 @@
+{
+  "name": "foothold-denied-persistence",
+  "description": "Outcome control for the foothold scenario: the same IAM-foothold actions as 05, but every call is AccessDenied. Nothing took effect, so each finding is downgraded one level and marked an attempt -- the incident tops out at HIGH (the would-be CRITICAL admin grant), never CRITICAL.",
+  "scenario": "foothold",
+  "params": {"lookback_days": 14, "region": "us-east-1"},
+  "events_by_region": {
+    "us-east-1": [
+      {"name": "CreateRole", "ip": "198.51.100.23", "time": "2026-12-22T08:00:00+00:00", "error": "AccessDenied"},
+      {"name": "AttachRolePolicy", "ip": "198.51.100.23", "time": "2026-12-22T08:01:00+00:00", "error": "AccessDenied", "request_parameters": {"policyArn": "arn:aws:iam::aws:policy/AdministratorAccess"}},
+      {"name": "CreateAccessKey", "ip": "198.51.100.23", "time": "2026-12-22T08:02:00+00:00", "error": "AccessDenied"}
+    ]
+  },
+  "expect": {
+    "highest_severity": "high",
+    "findings": {
+      "new_principals": "medium",
+      "privilege_grants": "high",
+      "credential_implants": "medium"
+    }
+  }
+}

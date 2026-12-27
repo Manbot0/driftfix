@@ -1,0 +1,21 @@
+{
+  "name": "foothold-iam-persistence",
+  "description": "Post-compromise IAM foothold (shape from Datadog Security Labs, 'Tales from the cloud trenches'): the attacker creates a new role, attaches AdministratorAccess to it, and mints a long-lived access key to keep access independent of the entry credential. All calls succeed.",
+  "scenario": "foothold",
+  "params": {"lookback_days": 14, "region": "us-east-1"},
+  "events_by_region": {
+    "us-east-1": [
+      {"name": "CreateRole", "ip": "198.51.100.23", "time": "2026-12-22T08:00:00+00:00"},
+      {"name": "AttachRolePolicy", "ip": "198.51.100.23", "time": "2026-12-22T08:01:00+00:00", "request_parameters": {"policyArn": "arn:aws:iam::aws:policy/AdministratorAccess"}},
+      {"name": "CreateAccessKey", "ip": "198.51.100.23", "time": "2026-12-22T08:02:00+00:00"}
+    ]
+  },
+  "expect": {
+    "highest_severity": "critical",
+    "findings": {
+      "new_principals": "high",
+      "privilege_grants": "critical",
+      "credential_implants": "high"
+    }
+  }
+}

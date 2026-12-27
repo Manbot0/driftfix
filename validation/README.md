@@ -14,6 +14,13 @@ python -m validation.run_validation      # prints a PASS/FAIL table, exits non-z
 It also runs under pytest (`tests/test_validation.py`), so a regression in a
 detection path fails CI.
 
+The samples cover all four behavioural scenarios — `compromised_credential`,
+`foothold`, `imds`, `guardduty_signatures` — with success chains, an
+incident-shaped case per scenario (IAM persistence, Lambda backdoor + log
+tamper, SSRF-to-IMDS credential theft, public-S3 exposure), and outcome controls
+where every call is `AccessDenied` (proving denied attempts are downgraded, not
+scored as a breach).
+
 ## What this is — and is not
 
 This is **regression validation on representative CloudTrail records**: it
@@ -33,7 +40,7 @@ this harness checks your real data deterministically.
 {
   "name": "short-id",
   "description": "what this exercises",
-  "scenario": "compromised_credential",      // or "guardduty_signatures"
+  "scenario": "compromised_credential",      // compromised_credential | foothold | imds | guardduty_signatures
   "params": { "access_key_id": "AKIA…", "lookback_days": 14, "regions": ["us-east-1"] },
   "responses": {                              // keyed "service:boto_operation"
     "iam:get_access_key_last_used": { "...": "..." }
