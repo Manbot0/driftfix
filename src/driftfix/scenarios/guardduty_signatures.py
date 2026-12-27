@@ -61,6 +61,7 @@ import json
 import re
 from typing import Any
 
+from .. import signals
 from ..cloudtrail import ParsedEvent, collect_management_events, resolve_regions
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
@@ -68,6 +69,33 @@ from ..runner import IncidentContext, Step, run_playbook
 SCENARIO = "guardduty_signatures"
 
 MAX_SAMPLE = 25
+
+# A config-changing signature whose matched calls ALL failed/were denied
+# (errorCode set) changed nothing, so it drops one severity level (floored at
+# LOW) and is relabelled an attempt. This applies only to the mutating
+# signatures below (disable logging, weaken password policy, open S3); the
+# root-use, pentest-user-agent and credential-exfiltration signatures are
+# usage/identity signals where a denied call still proves the credential or
+# identity was used, so they are NOT downgraded.
+_DOWNGRADE = {
+    Severity.CRITICAL: Severity.HIGH,
+    Severity.HIGH: Severity.MEDIUM,
+    Severity.MEDIUM: Severity.LOW,
+    Severity.LOW: Severity.LOW,
+    Severity.INFO: Severity.INFO,
+}
+_ATTEMPT_TITLE = " (attempted; all denied/failed)"
+_ATTEMPT_DESC = (
+    " NOTE: every matched call failed or was denied (errorCode set), so the "
+    "change did not take effect -- treat as an attempt, not a completed action."
+)
+
+
+def _denied_suffix(failed: list[ParsedEvent]) -> str:
+    return (
+        f" ({len(failed)} further attempt(s) failed or were denied -- recorded below.)"
+        if failed else ""
+    )
 
 # --- source classification -------------------------------------------------
 
@@ -161,8 +189,11 @@ def _sample(events: list[ParsedEvent], extra=None) -> list[dict[str, Any]]:
             "source_ip": e.source_ip,
             "user_agent": e.user_agent,
             "identity_type": e.identity_type,
+            "username": e.username,
             "event_source": e.event_source,
             "region": e.query_region or e.aws_region,
+            "error_code": e.error_code,
+            "succeeded": signals.call_succeeded(e),
         }
         if extra:
             row.update(extra(e))
@@ -269,17 +300,30 @@ def cloudtrail_logging_disabled(ctx: IncidentContext) -> None:
         _quiet(ctx, "cloudtrail_logging_disabled",
                 "No StopLogging/DeleteTrail or coverage-reducing UpdateTrail in the window.")
         return
-    hard = [e for e in disabling if e.name in {"StopLogging", "DeleteTrail"}]
-    severity = Severity.HIGH if hard else Severity.MEDIUM
-    _fire(
-        ctx, "cloudtrail_logging_disabled", severity,
-        f"{len(disabling)} CloudTrail logging-disable action(s)",
+    succeeded, failed = signals.split_by_outcome(disabling)
+    _hard = {"StopLogging", "DeleteTrail"}
+    base_detail = (
         "CloudTrail logging was disabled, a trail deleted, or a trail updated to "
         "reduce coverage (global-service events, multi-region, or log-file "
         "validation turned off). Disabling the trail blinds detection -- the "
         "classic first move after access. Confirm each change was expected and "
-        "re-enable logging.",
-        disabling,
+        "re-enable logging."
+    )
+    if succeeded:
+        severity = Severity.HIGH if any(e.name in _hard for e in succeeded) else Severity.MEDIUM
+        title = f"{len(succeeded)} CloudTrail logging-disable action(s)"
+        detail = base_detail + _denied_suffix(failed)
+        shown = succeeded + failed
+    else:
+        would_be = Severity.HIGH if any(e.name in _hard for e in failed) else Severity.MEDIUM
+        severity = _DOWNGRADE[would_be]
+        title = f"{len(failed)} CloudTrail logging-disable action(s)" + _ATTEMPT_TITLE
+        detail = base_detail + _ATTEMPT_DESC
+        shown = failed
+    _fire(
+        ctx, "cloudtrail_logging_disabled", severity,
+        title, detail,
+        shown,
         gd_types=["Stealth:IAMUser/CloudTrailLoggingDisabled"],
         gd_default_severity="low",
         containment=[{
@@ -340,18 +384,32 @@ def password_policy_weakened(ctx: IncidentContext) -> None:
         _quiet(ctx, "password_policy_weakened",
                 "No account password-policy deletion or weakening in the window.")
         return
-    severity = Severity.HIGH if deletions else Severity.MEDIUM
+    succeeded, failed = signals.split_by_outcome(matched)
     reasons = {w for _, ws in weakenings for w in ws}
     if deletions:
         reasons.add("policy deleted")
-    _fire(
-        ctx, "password_policy_weakened", severity,
-        f"{len(matched)} account password-policy change(s) weakening the policy",
+    base_detail = (
         "The account password policy was deleted or changed to a weaker state "
         f"({', '.join(sorted(reasons))}). Weakening password requirements eases "
         "credential attacks. Note: being stateless we flag a weak resulting "
-        "policy, not a diff against the prior policy.",
-        matched,
+        "policy, not a diff against the prior policy."
+    )
+    if succeeded:
+        severity = Severity.HIGH if any(e in deletions for e in succeeded) else Severity.MEDIUM
+        title = f"{len(succeeded)} account password-policy change(s) weakening the policy"
+        detail = base_detail + _denied_suffix(failed)
+        shown = succeeded + failed
+    else:
+        would_be = Severity.HIGH if any(e in deletions for e in failed) else Severity.MEDIUM
+        severity = _DOWNGRADE[would_be]
+        title = (f"{len(failed)} account password-policy change(s) weakening the policy"
+                 + _ATTEMPT_TITLE)
+        detail = base_detail + _ATTEMPT_DESC
+        shown = failed
+    _fire(
+        ctx, "password_policy_weakened", severity,
+        title, detail,
+        shown,
         gd_types=["Stealth:IAMUser/PasswordPolicyChange"],
         gd_default_severity="low",
         extra=lambda e: {"weaknesses": (["policy deleted"] if e.name ==
@@ -560,15 +618,28 @@ def s3_block_public_access_disabled(ctx: IncidentContext) -> None:
         gd_types.append("Policy:S3/AccountBlockPublicAccessDisabled")
     if bucket_hits:
         gd_types.append("Policy:S3/BucketBlockPublicAccessDisabled")
-    _fire(
-        ctx, "s3_block_public_access_disabled", Severity.MEDIUM,
-        f"S3 Block Public Access disabled ({len(matched)} change(s))",
+    succeeded, failed = signals.split_by_outcome(matched)
+    base_detail = (
         "S3 Block Public Access was turned off at the account and/or bucket "
         "level (one of BlockPublicAcls/IgnorePublicAcls/BlockPublicPolicy/"
         "RestrictPublicBuckets set false). This does not by itself make data "
         "public, but it removes the guardrail that prevents a public ACL or "
-        "policy from taking effect. Re-enable it unless the change was intended.",
-        matched,
+        "policy from taking effect. Re-enable it unless the change was intended."
+    )
+    if succeeded:
+        severity = Severity.MEDIUM
+        title = f"S3 Block Public Access disabled ({len(succeeded)} change(s))"
+        detail = base_detail + _denied_suffix(failed)
+        shown = succeeded + failed
+    else:
+        severity = _DOWNGRADE[Severity.MEDIUM]
+        title = f"S3 Block Public Access disable ({len(failed)} change(s))" + _ATTEMPT_TITLE
+        detail = base_detail + _ATTEMPT_DESC
+        shown = failed
+    _fire(
+        ctx, "s3_block_public_access_disabled", severity,
+        title, detail,
+        shown,
         gd_types=gd_types,
         gd_default_severity="low",
         extra=lambda e: {"level": "account" if e in account_hits else "bucket"},
@@ -667,16 +738,29 @@ def s3_public_access_granted(ctx: IncidentContext) -> None:
         gd_types.append("Policy:S3/BucketAnonymousAccessGranted")
     if public:
         gd_types.append("Policy:S3/BucketPublicAccessGranted")
-    _fire(
-        ctx, "s3_public_access_granted", Severity.HIGH,
-        f"S3 bucket public access granted ({len(matched)} change(s))",
+    succeeded, failed = signals.split_by_outcome(matched)
+    base_detail = (
         "A bucket policy or ACL was changed to grant public access: the AllUsers "
         "group or a wildcard policy Principal (anyone on the internet -> "
         "anonymous), or the AuthenticatedUsers group (any AWS account -> "
         "public). Approximate: we match the grantee/Principal directly and do "
         "NOT run Zelkova policy reasoning or account for Block Public Access, so "
-        "a conditionally-scoped wildcard may be over-flagged here.",
-        matched,
+        "a conditionally-scoped wildcard may be over-flagged here."
+    )
+    if succeeded:
+        severity = Severity.HIGH
+        title = f"S3 bucket public access granted ({len(succeeded)} change(s))"
+        detail = base_detail + _denied_suffix(failed)
+        shown = succeeded + failed
+    else:
+        severity = _DOWNGRADE[Severity.HIGH]
+        title = f"S3 bucket public-access grant ({len(failed)} change(s))" + _ATTEMPT_TITLE
+        detail = base_detail + _ATTEMPT_DESC
+        shown = failed
+    _fire(
+        ctx, "s3_public_access_granted", severity,
+        title, detail,
+        shown,
         gd_types=gd_types,
         gd_default_severity="high",
         extra=lambda e: {"exposure": "anonymous/internet" if e in anonymous
@@ -718,14 +802,28 @@ def s3_server_access_logging_disabled(ctx: IncidentContext) -> None:
         _quiet(ctx, "s3_server_access_logging_disabled",
                "No PutBucketLogging that disables server access logging in the window.")
         return
-    _fire(
-        ctx, "s3_server_access_logging_disabled", Severity.LOW,
-        f"S3 server access logging disabled ({len(matched)} bucket change(s))",
+    succeeded, failed = signals.split_by_outcome(matched)
+    base_detail = (
         "S3 server access logging was turned off for a bucket (PutBucketLogging "
         "with an empty status). This removes the web-request access log for the "
         "bucket -- an evidence-destruction / stealth move. Note: CloudTrail S3 "
-        "data events, if enabled, still record object access independently.",
-        matched,
+        "data events, if enabled, still record object access independently."
+    )
+    if succeeded:
+        severity = Severity.LOW
+        title = f"S3 server access logging disabled ({len(succeeded)} bucket change(s))"
+        detail = base_detail + _denied_suffix(failed)
+        shown = succeeded + failed
+    else:
+        severity = _DOWNGRADE[Severity.LOW]  # already LOW (floored)
+        title = (f"S3 server access logging disable ({len(failed)} bucket change(s))"
+                 + _ATTEMPT_TITLE)
+        detail = base_detail + _ATTEMPT_DESC
+        shown = failed
+    _fire(
+        ctx, "s3_server_access_logging_disabled", severity,
+        title, detail,
+        shown,
         gd_types=["Stealth:S3/ServerAccessLoggingDisabled"],
         gd_default_severity="low",
         containment=[{

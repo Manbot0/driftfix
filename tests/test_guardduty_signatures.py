@@ -25,6 +25,7 @@ def _event(
     request=None,
     recipient=ACCOUNT,
     event_id=None,
+    error=None,
 ):
     ui = dict(identity) if identity is not None else {"type": "IAMUser"}
     inner = {
@@ -35,6 +36,8 @@ def _event(
         "userIdentity": ui,
         "recipientAccountId": recipient,
     }
+    if error is not None:
+        inner["errorCode"] = error
     if user_agent is not None:
         inner["userAgent"] = user_agent
     if request is not None:
@@ -394,3 +397,50 @@ def test_multiple_signatures_coexist():
     assert _fired(b, "root_credential_usage")
     assert _fired(b, "resource_credential_exfiltration")
     assert b["highest_severity"] == "high"
+
+
+# --- outcome-aware severity: denied config-changes vs usage signals --------
+
+def test_denied_stop_logging_is_downgraded_to_medium():
+    # A StopLogging that was denied blinded nothing: HIGH -> MEDIUM, marked attempt.
+    b = _run([_event("StopLogging", source="cloudtrail.amazonaws.com", error="AccessDenied")])
+    f = _fired(b, "cloudtrail_logging_disabled")
+    assert f and f[0]["severity"] == "medium"
+    assert "attempted" in f[0]["title"].lower()
+    row = next(bl for bl in f[0]["evidence"] if "matches" in bl)["matches"][0]
+    assert row["error_code"] == "AccessDenied" and row["succeeded"] is False
+
+
+def test_denied_delete_password_policy_is_downgraded():
+    # Deletion would be HIGH; denied -> MEDIUM.
+    b = _run([_event("DeleteAccountPasswordPolicy", error="AccessDenied")])
+    assert _fired(b, "password_policy_weakened")[0]["severity"] == "medium"
+
+
+def test_denied_s3_public_grant_is_downgraded_to_medium():
+    b = _run([_event("PutBucketPolicy", source="s3.amazonaws.com", error="AccessDenied",
+                     request={"bucketPolicy": {"Statement": [
+                         {"Effect": "Allow", "Principal": "*", "Action": "s3:GetObject"}]}})])
+    f = _fired(b, "s3_public_access_granted")
+    assert f and f[0]["severity"] == "medium"        # HIGH -> MEDIUM
+    assert "attempted" in f[0]["title"].lower()
+
+
+def test_denied_root_use_stays_full_severity():
+    # A denied root call still proves root creds are active -> NOT downgraded.
+    b = _run([_event("CreateUser", identity={"type": "Root"}, error="AccessDenied")])
+    f = _fired(b, "root_credential_usage")
+    assert f and f[0]["severity"] == "medium"         # unchanged
+    assert "attempted" not in f[0]["title"].lower()
+
+
+def test_succeeded_stop_logging_still_high_with_denied_sibling_noted():
+    b = _run([
+        _event("StopLogging", source="cloudtrail.amazonaws.com"),                 # succeeded
+        _event("DeleteTrail", source="cloudtrail.amazonaws.com", error="AccessDenied"),  # denied
+    ])
+    f = _fired(b, "cloudtrail_logging_disabled")[0]
+    assert f["severity"] == "high"
+    outcomes = {r["event"]: r["succeeded"]
+                for r in next(bl for bl in f["evidence"] if "matches" in bl)["matches"]}
+    assert outcomes == {"StopLogging": True, "DeleteTrail": False}
