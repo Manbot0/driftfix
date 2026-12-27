@@ -14,7 +14,7 @@ deterministic playbook of ordered, read-only steps — so every investigation is
 reproducible, cheap on the model, and safe to point at a live account.
 
 <p align="center">
-  <img src="docs/pipeline.svg" alt="A nested tree: the agent at the root branches into its scenario options and picks one; the chosen scenario expands into its fixed read-only steps (CloudTrail LookupEvents, Describe/Get/List, merge timeline), which converge into an evidence bundle and then severity-ranked findings. The agent chooses the branch; the tree underneath is fixed, read-only and logged." width="820">
+  <img src="docs/pipeline.svg" alt="The driftfix workflow as a tree. The agent always orients first with baseline_account and assess_logging_coverage, then picks ONE interchangeable targeted scenario by the lead — here compromised_credential, with imds_exposure, detect_foothold and guardduty_signatures as alternatives. The chosen scenario runs its fixed read-only steps (CloudTrail LookupEvents, Describe/Get/List, merge timeline) into an evidence bundle of findings, timeline and audit trail, then an advisory recommend_containment the human runs. Orient always; one targeted scenario; read-only, deterministic, containment advised but never run." width="840">
 </p>
 
 > **Status:** early (0.1.0). The tests use fake AWS clients; they do not show
