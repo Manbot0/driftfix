@@ -390,6 +390,7 @@ def run_service_playbook(
     region: str | None = None,
     regions: list[str] | None = None,
     check_coverage: bool = True,
+    allowlist: dict[str, Any] | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Run one service's behavioural playbook against CloudTrail (read-only).
@@ -409,6 +410,13 @@ def run_service_playbook(
         region: Home region for global calls / region enumeration (default us-east-1).
         regions: Explicit regions to sweep; omitted enumerates enabled regions.
         check_coverage: Assess logging posture and label coverage (default true).
+        allowlist: Optional known-benign actors to suppress (reduce noise from
+            routine automation). A dict with any of: "principals" (role/user name
+            or ARN substrings, e.g. ["ci-deployer"]), "source_ips" (exact IPs or
+            CIDRs, e.g. ["10.0.0.0/8"]), "user_agents" (substrings, e.g.
+            ["terraform", "aws-cloudformation"]). Events attributable only to an
+            allowlisted actor are recorded but do not raise a finding; a
+            partially-allowlisted scenario is scored on its remaining events.
         profile: Optional named AWS profile to use for credentials.
 
     Returns:
@@ -418,7 +426,8 @@ def run_service_playbook(
     effective_region = region or "us-east-1"
     session = GuardedSession(region=effective_region, profile=profile)
     bundle = service_playbook.run(
-        session, service, lookback_days, effective_region, regions, check_coverage
+        session, service, lookback_days, effective_region, regions,
+        check_coverage, allowlist,
     )
     return bundle.to_dict()
 

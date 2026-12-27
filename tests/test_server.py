@@ -89,7 +89,7 @@ def test_every_tool_has_a_description():
          {"instance_ids": ["i-0abc"], "confirm": True, "region": "eu-west-1"},
          "ssm_executor", "eu-west-1", (["i-0abc"], "eu-west-1", None, True)),
         ("run_service_playbook", {"service": "iam", "check_coverage": False},
-         "service_playbook", "us-east-1", ("iam", 14, "us-east-1", None, False)),
+         "service_playbook", "us-east-1", ("iam", 14, "us-east-1", None, False, None)),
         ("assess_logging_coverage", {}, "coverage", "us-east-1", ("us-east-1", None)),
     ],
 )

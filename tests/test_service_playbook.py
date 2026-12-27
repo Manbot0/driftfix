@@ -12,11 +12,16 @@ ACCOUNT = "123456789012"
 
 
 def _event(name, source, ts="2026-12-20T10:00:00+00:00", ip="203.0.113.9",
-           itype="IAMUser", err=None, user="ir-user"):
+           itype="IAMUser", err=None, user="ir-user", agent=None, arn=None):
+    identity = {"type": itype, "userName": user}
+    if arn:
+        identity["arn"] = arn
     inner = {
         "eventName": name, "eventSource": source, "eventTime": ts,
-        "sourceIPAddress": ip, "userIdentity": {"type": itype, "userName": user},
+        "sourceIPAddress": ip, "userIdentity": identity,
     }
+    if agent:
+        inner["userAgent"] = agent
     if err:
         inner["errorCode"] = err
     return {
@@ -47,11 +52,11 @@ class FakeSession:
         return self._c[service]
 
 
-def _run(service, events):
+def _run(service, events, allowlist=None):
     # Fire-path tests disable coverage; coverage is exercised separately below.
     return service_playbook.run(
         FakeSession(events), service, lookback_days=14, regions=["us-east-1"],
-        check_coverage=False,
+        check_coverage=False, allowlist=allowlist,
     ).to_dict()
 
 
@@ -312,6 +317,71 @@ def test_run_with_coverage_adds_finding_and_labels_blind():
     assert cov, "coverage finding should be present"
     evaluate = [f for f in bundle["findings"] if f["step"] == "evaluate"][0]
     assert "BLIND" in evaluate["detail"]
+
+
+def test_allowlist_fully_suppresses_a_known_benign_actor():
+    # AttachUserPolicy by a CI deploy role (allowlisted principal): no finding
+    # fires, and a transparent INFO record names what was suppressed.
+    bundle = _run(
+        "iam",
+        [_event("AttachUserPolicy", "iam.amazonaws.com", user="ci-deployer")],
+        allowlist={"principals": ["ci-deployer"]},
+    )
+    assert not _finding(bundle, "privilege_escalation")
+    sup = _finding(bundle, "allowlist_suppressed")[0]
+    assert sup["severity"] == "info"
+    entry = sup["evidence"][0]["suppressed"][0]
+    assert entry["scenario"] == "privilege_escalation"
+    assert entry["expected_count"] == 1
+    assert entry["allowlist_reasons"] == {"principal~ci-deployer": 1}
+
+
+def test_allowlist_does_not_suppress_a_non_allowlisted_actor():
+    # Same action by a different principal still fires at full severity.
+    bundle = _run(
+        "iam",
+        [_event("AttachUserPolicy", "iam.amazonaws.com", user="attacker")],
+        allowlist={"principals": ["ci-deployer"]},
+    )
+    hit = _finding(bundle, "privilege_escalation")
+    assert hit and hit[0]["severity"] == "high"
+    assert not _finding(bundle, "allowlist_suppressed")
+
+
+def test_allowlist_partial_suppression_scores_remaining_events():
+    # One allowlisted, one not: the finding fires on the flagged event and
+    # records the suppressed one for explainability.
+    bundle = _run(
+        "iam",
+        [_event("AttachUserPolicy", "iam.amazonaws.com", user="ci-deployer"),
+         _event("AttachUserPolicy", "iam.amazonaws.com", user="attacker")],
+        allowlist={"principals": ["ci-deployer"]},
+    )
+    hit = _finding(bundle, "privilege_escalation")[0]
+    assert hit["severity"] == "high"
+    stats = hit["evidence"][0]
+    assert stats["match_count"] == 1            # only the flagged event scored
+    assert stats["expected_suppressed"] == 1
+    assert stats["allowlist_reasons"] == {"principal~ci-deployer": 1}
+
+
+def test_allowlist_matches_source_ip_cidr_and_user_agent():
+    # A CIDR source range and a user-agent substring both suppress.
+    by_ip = _run(
+        "iam",
+        [_event("CreateAccessKey", "iam.amazonaws.com", ip="10.1.2.3", user="x")],
+        allowlist={"source_ips": ["10.0.0.0/8"]},
+    )
+    assert not _finding(by_ip, "backdoor_credentials")
+    assert _finding(by_ip, "allowlist_suppressed")
+
+    by_ua = _run(
+        "iam",
+        [_event("CreateAccessKey", "iam.amazonaws.com", user="x",
+                agent="aws-cloudformation/1.0 exec-env/AWS_ECS")],
+        allowlist={"user_agents": ["aws-cloudformation"]},
+    )
+    assert _finding(by_ua, "allowlist_suppressed")
 
 
 def test_audit_trail_records_calls():

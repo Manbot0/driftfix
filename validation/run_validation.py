@@ -28,6 +28,7 @@ from driftfix.scenarios import (
     foothold,
     guardduty_signatures,
     imds,
+    service_playbook,
 )
 
 SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
@@ -65,6 +66,16 @@ def _dispatch(sample: dict, session: ReplaySession):
             p.get("lookback_days", 14),
             p.get("region"),
             p.get("regions"),
+        )
+    if name == "service_playbook":
+        return service_playbook.run(
+            session,
+            p["service"],
+            p.get("lookback_days", 14),
+            p.get("region"),
+            p.get("regions"),
+            p.get("check_coverage", False),
+            p.get("allowlist"),
         )
     raise ValueError(f"validation: unknown scenario {name!r}")
 

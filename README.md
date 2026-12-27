@@ -46,6 +46,15 @@ reproducible, cheap on the model, and safe to point at a live account.
   denied* (`AccessDenied`, …) is downgraded and relabelled an **attempt** — so a
   wall of denied probes never reads as a completed breach. The acting principal
   and the error are kept in every finding's evidence.
+- 🤫 **Allowlist known-benign actors.** Routine automation (a CI/CD deploy role,
+  an operations source network, a change-management user-agent) legitimately
+  performs the very actions scenarios hunt for. Pass an `allowlist`
+  (`principals` / `source_ips` (IPs or CIDRs) / `user_agents`) to
+  `run_service_playbook` and events attributable only to those actors are
+  **recorded but suppressed** — they stop raising findings without blinding the
+  scenario, since a partially-allowlisted scenario is still scored on its
+  remaining events and an allowlisted-but-compromised actor stays visible in the
+  evidence.
 - 🔑 **Flexible auth.** Standard boto3 credential chain: static keys, a named
   profile, environment variables, or an assumed role.
 

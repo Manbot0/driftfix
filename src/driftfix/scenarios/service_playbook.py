@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import allowlist as _allowlist
 from .. import coverage as _coverage
 from .. import signals
 from ..cloudtrail import ParsedEvent, collect_management_events, resolve_regions
@@ -37,6 +38,15 @@ _DOWNGRADE = {
     Severity.INFO: Severity.INFO,
 }
 MAX_SAMPLE = 25
+
+
+def _reason_counts(al: _allowlist.Allowlist, events: list[ParsedEvent]) -> dict[str, int]:
+    """Count expected events by the allowlist rule that matched each."""
+    counts: dict[str, int] = {}
+    for e in events:
+        reason = al.match_reason(e) or "unknown"
+        counts[reason] = counts.get(reason, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def _event_matches(ev: ParsedEvent, hunt: dict[str, Any]) -> bool:
@@ -100,8 +110,11 @@ def evaluate(ctx: IncidentContext) -> None:
         e for e in ctx.cache.get("events", []) if e.event_source == source
     ]
 
+    al = _allowlist.Allowlist.from_params(ctx.params.get("allowlist"))
+
     fired = 0
     has_data_scenario = False
+    suppressed: list[dict[str, Any]] = []
     for sc in spec["scenarios"]:
         if sc.get("log_source", "management") == "data":
             has_data_scenario = True
@@ -114,13 +127,26 @@ def evaluate(ctx: IncidentContext) -> None:
         if not matched:
             continue
 
+        # Operator allowlist: events attributable to a known-benign actor are
+        # "expected" and kept out of the scored set, but still recorded.
+        flagged, expected = al.partition(matched)
+        if not flagged:
+            # Everything matched was expected -- suppress the finding, but keep a
+            # transparent record of what (and why) was suppressed.
+            suppressed.append({
+                "scenario": sc["id"], "title": sc["title"],
+                "expected_count": len(expected),
+                "allowlist_reasons": _reason_counts(al, expected),
+            })
+            continue
+
         fired += 1
-        succeeded, failed = signals.split_by_outcome(matched)
+        succeeded, failed = signals.split_by_outcome(flagged)
         sample = [
             {"event": e.name, "time": e.time, "source_ip": e.source_ip,
              "identity_type": e.identity_type, "username": e.username,
              "error_code": e.error_code, "succeeded": signals.call_succeeded(e)}
-            for e in matched[:MAX_SAMPLE]
+            for e in flagged[:MAX_SAMPLE]
         ]
         desc = sc["rationale"]
         base_sev = _SEV[sc["severity"]]
@@ -128,7 +154,7 @@ def evaluate(ctx: IncidentContext) -> None:
             severity = base_sev
             title = sc["title"]
         else:
-            # Every matched call failed or was denied: the action did not take
+            # Every flagged call failed or was denied: the action did not take
             # effect. Downgrade and relabel so it reads as an attempt.
             severity = _DOWNGRADE[base_sev]
             title = sc["title"] + " (attempted; all calls failed/denied)"
@@ -139,13 +165,29 @@ def evaluate(ctx: IncidentContext) -> None:
             )
         if sc.get("log_source", "management") == "data":
             desc += " (Matched from data-event logs.)"
+        detail = {"match_count": len(flagged), "succeeded_count": len(succeeded),
+                  "failed_count": len(failed), "kind": sc["kind"], "matches": sample}
+        if expected:
+            # Partial suppression: some matches were allowlisted. Record the
+            # count/reasons so the scoped-down severity is explainable.
+            detail["expected_suppressed"] = len(expected)
+            detail["allowlist_reasons"] = _reason_counts(al, expected)
         ctx.bundle.add_finding(
             sc["id"], severity, title, desc,
-            evidence=[
-                {"match_count": len(matched), "succeeded_count": len(succeeded),
-                 "failed_count": len(failed), "kind": sc["kind"], "matches": sample},
-                {"containment": sc["containment"]},
-            ],
+            evidence=[detail, {"containment": sc["containment"]}],
+        )
+
+    if suppressed:
+        total = sum(s["expected_count"] for s in suppressed)
+        ctx.bundle.add_finding(
+            "allowlist_suppressed", Severity.INFO,
+            f"{len(suppressed)} scenario(s) suppressed by allowlist",
+            f"{total} matched event(s) across {len(suppressed)} scenario(s) were "
+            "attributable only to allowlisted (known-benign) actors, so no finding "
+            "was raised for them. They are retained here for review -- an "
+            "allowlisted actor that is itself compromised would still appear in "
+            "this list.",
+            evidence=[{"suppressed": suppressed}],
         )
 
     if fired == 0:
@@ -163,6 +205,11 @@ def evaluate(ctx: IncidentContext) -> None:
             )
         else:
             note = ""
+        if suppressed:
+            note += (
+                f" {len(suppressed)} scenario(s) matched only allowlisted actors "
+                "and were suppressed (see the allowlist finding)."
+            )
         ctx.bundle.add_finding(
             "evaluate", Severity.INFO, "No playbook scenarios fired",
             f"Evaluated {len(spec['scenarios'])} scenario(s) for "
@@ -186,6 +233,7 @@ def run(
     region: str | None = None,
     regions: list[str] | None = None,
     check_coverage: bool = True,
+    allowlist: dict[str, Any] | None = None,
 ) -> EvidenceBundle:
     spec = load_spec(service)
     problems = validate_spec(spec, stem=service)
@@ -197,5 +245,6 @@ def run(
         "region": region or "us-east-1",
         "regions": regions,
         "check_coverage": check_coverage,
+        "allowlist": allowlist,
     }
     return run_playbook(f"service_playbook:{service}", build_playbook(), session, params)
