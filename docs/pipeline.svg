@@ -1,100 +1,89 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 960 566" width="960" height="566" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-label="driftfix workflow as a tree. The agent always orients first with baseline_account and assess_logging_coverage, then picks ONE interchangeable targeted scenario by the lead (here compromised_credential, with imds_exposure, detect_foothold and guardduty_signatures as alternatives). The chosen scenario runs its fixed read-only steps into an evidence bundle, then severity-ranked findings, then an advisory recommend_containment the human runs.">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 960 598" width="960" height="598" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-label="driftfix workflow tree on one centered spine. The agent always orients first with baseline_account and assess_logging_coverage, then picks one interchangeable targeted scenario by the lead (compromised_credential, with detect_foothold, imds_exposure and guardduty_signatures flanking as alternatives). The chosen scenario runs its fixed, ordered read-only steps into an evidence bundle, then an advisory recommend_containment the human runs.">
 <defs><radialGradient id="rootGlow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#a371f7" stop-opacity="0.5"/><stop offset="100%" stop-color="#a371f7" stop-opacity="0"/></radialGradient></defs>
-<rect x="1" y="1" width="958" height="564" rx="18" fill="#0b0f14" stroke="#30363d" stroke-width="2"/>
+<rect x="1" y="1" width="958" height="596" rx="18" fill="#0b0f14" stroke="#30363d" stroke-width="2"/>
 <text x="30" y="40" fill="#e6edf3" font-size="18" font-weight="700" letter-spacing="0.2">driftfix <tspan fill="#6b7580" font-weight="500">— how the agent runs an investigation</tspan></text>
-<g><rect x="778" y="24" width="152" height="26" rx="13" fill="#0f2417" stroke="#238636" stroke-width="1.5"/><circle cx="796" cy="37" r="5" fill="#3fb950"><animate attributeName="opacity" values="1;0.3;1" dur="1.8s" repeatCount="indefinite"/></circle><text x="810" y="41" fill="#3fb950" font-size="12" font-weight="700" letter-spacing="0.4">READ&#8209;ONLY&#160;TREE</text></g>
+<g><rect x="776" y="24" width="154" height="26" rx="13" fill="#0f2417" stroke="#238636" stroke-width="1.5"/><circle cx="794" cy="37" r="5" fill="#3fb950"><animate attributeName="opacity" values="1;0.3;1" dur="1.8s" repeatCount="indefinite"/></circle><text x="808" y="41" fill="#3fb950" font-size="12" font-weight="700" letter-spacing="0.4">READ&#8209;ONLY&#160;TREE</text></g>
 <g fill="none" stroke-linecap="round">
-<path id="e_ao0" d="M 480,83.0 C 480,101.5 330,101.5 330,120.0" stroke="#2dd4bf" stroke-width="2" opacity="0.75"/>
-<path id="e_ao1" d="M 480,83.0 C 480,101.5 630,101.5 630,120.0" stroke="#2dd4bf" stroke-width="2" opacity="0.75"/>
-<path id="e_oj0" d="M 330,164.0 C 330,181.0 480,181.0 480,198" stroke="#2dd4bf" stroke-width="2" opacity="0.75"/>
-<path id="e_oj1" d="M 630,164.0 C 630,181.0 480,181.0 480,198" stroke="#2dd4bf" stroke-width="2" opacity="0.75"/>
-<path id="e_jt0" d="M 480,198 C 480,220.0 150,220.0 150,242.0" stroke="#273445" stroke-width="1.5" opacity="0.5"/>
-<path id="e_jt1" d="M 480,198 C 480,220.0 345,220.0 345,242.0" stroke="#58a6ff" stroke-width="2" opacity="0.75"/>
-<path id="e_jt2" d="M 480,198 C 480,220.0 548,220.0 548,242.0" stroke="#273445" stroke-width="1.5" opacity="0.5"/>
-<path id="e_jt3" d="M 480,198 C 480,220.0 742,220.0 742,242.0" stroke="#273445" stroke-width="1.5" opacity="0.5"/>
-<path id="e_ts0" d="M 345,286.0 C 345,308.0 215,308.0 215,330.0" stroke="#3fb950" stroke-width="2" opacity="0.75"/>
-<path id="e_ts1" d="M 345,286.0 C 345,308.0 345,308.0 345,330.0" stroke="#3fb950" stroke-width="2" opacity="0.75"/>
-<path id="e_ts2" d="M 345,286.0 C 345,308.0 475,308.0 475,330.0" stroke="#3fb950" stroke-width="2" opacity="0.75"/>
-<path id="e_se0" d="M 215,370.0 C 215,389.5 345,389.5 345,409.0" stroke="#3fb950" stroke-width="2" opacity="0.75"/>
-<path id="e_se1" d="M 345,370.0 C 345,389.5 345,389.5 345,409.0" stroke="#3fb950" stroke-width="2" opacity="0.75"/>
-<path id="e_se2" d="M 475,370.0 C 475,389.5 345,389.5 345,409.0" stroke="#3fb950" stroke-width="2" opacity="0.75"/>
-<path id="e_ef" d="M 345,455.0 C 345,471.0 345,471.0 345,487.0" stroke="#d29922" stroke-width="2" opacity="0.75" stroke-dasharray="4 4"/>
+<path id="e_ao0" d="M 480,89.0 C 480,107.5 332,107.5 332,126.0" stroke="#2dd4bf" stroke-width="2" opacity="0.75"/>
+<path id="e_ao1" d="M 480,89.0 C 480,107.5 628,107.5 628,126.0" stroke="#2dd4bf" stroke-width="2" opacity="0.75"/>
+<path id="e_oj0" d="M 332,170.0 C 332,187.0 480,187.0 480,204" stroke="#2dd4bf" stroke-width="2" opacity="0.75"/>
+<path id="e_oj1" d="M 628,170.0 C 628,187.0 480,187.0 480,204" stroke="#2dd4bf" stroke-width="2" opacity="0.75"/>
+<path id="e_jc" d="M 480,204 C 480,225.5 480,225.5 480,247.0" stroke="#58a6ff" stroke-width="2" opacity="0.75"/>
+<path id="e_jp0" d="M 480,204 C 480,228.0 272,228.0 272,252.0" stroke="#273445" stroke-width="1.5" opacity="0.5"/>
+<path id="e_jp1" d="M 480,204 C 480,228.0 686,228.0 686,252.0" stroke="#273445" stroke-width="1.5" opacity="0.5"/>
+<path id="e_jp2" d="M 480,204 C 480,228.0 856,228.0 856,252.0" stroke="#273445" stroke-width="1.5" opacity="0.5"/>
+<path id="e_cs" d="M 480,297.0 C 480,314.0 480,314.0 480,331.0" stroke="#3fb950" stroke-width="2" opacity="0.75"/>
+<path id="e_se" d="M 480,381.0 C 480,397.0 480,397.0 480,413.0" stroke="#3fb950" stroke-width="2" opacity="0.75"/>
+<path id="e_ef" d="M 480,459.0 C 480,474.0 480,474.0 480,489.0" stroke="#d29922" stroke-width="2" opacity="0.75" stroke-dasharray="4 4"/>
 </g>
 <circle r="3.4" fill="#9af0e0" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0;0.09;1"><mpath xlink:href="#e_ao0"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0;0;0.09;0.102;1"/></circle>
 <circle r="3.4" fill="#9af0e0" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0;0.09;1"><mpath xlink:href="#e_ao1"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0;0;0.09;0.102;1"/></circle>
 <circle r="3.4" fill="#9af0e0" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.13;0.2;1"><mpath xlink:href="#e_oj0"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.12;0.13;0.2;0.212;1"/></circle>
 <circle r="3.4" fill="#9af0e0" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.13;0.2;1"><mpath xlink:href="#e_oj1"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.12;0.13;0.2;0.212;1"/></circle>
-<circle r="3.4" fill="#c9ddff" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.24;0.33;1"><mpath xlink:href="#e_jt1"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.23;0.24;0.33;0.342;1"/></circle>
-<circle r="3.4" fill="#86e59a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.38;0.48;1"><mpath xlink:href="#e_ts0"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.37;0.38;0.48;0.492;1"/></circle>
-<circle r="3.4" fill="#86e59a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.4;0.5;1"><mpath xlink:href="#e_ts1"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.39;0.4;0.5;0.512;1"/></circle>
-<circle r="3.4" fill="#86e59a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.42;0.52;1"><mpath xlink:href="#e_ts2"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.41;0.42;0.52;0.532;1"/></circle>
-<circle r="3.4" fill="#86e59a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.54;0.64;1"><mpath xlink:href="#e_se0"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.53;0.54;0.64;0.652;1"/></circle>
-<circle r="3.4" fill="#86e59a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.56;0.66;1"><mpath xlink:href="#e_se1"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.55;0.56;0.66;0.672;1"/></circle>
-<circle r="3.4" fill="#86e59a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.58;0.68;1"><mpath xlink:href="#e_se2"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.57;0.58;0.68;0.692;1"/></circle>
-<circle r="3.4" fill="#f0b24a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.7;0.8;1"><mpath xlink:href="#e_ef"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.69;0.7;0.8;0.812;1"/></circle>
-<circle r="2.4" fill="#58a6ff" opacity="0"><animateMotion dur="3.6s" begin="0.0s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1" keyTimes="0;1"><mpath xlink:href="#e_jt0"/></animateMotion><animate attributeName="opacity" values="0;0.45;0.45;0" keyTimes="0;0.2;0.8;1" dur="3.6s" begin="0.0s" repeatCount="indefinite"/></circle>
-<circle r="2.4" fill="#58a6ff" opacity="0"><animateMotion dur="3.6s" begin="0.8s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1" keyTimes="0;1"><mpath xlink:href="#e_jt2"/></animateMotion><animate attributeName="opacity" values="0;0.45;0.45;0" keyTimes="0;0.2;0.8;1" dur="3.6s" begin="0.8s" repeatCount="indefinite"/></circle>
-<circle r="2.4" fill="#58a6ff" opacity="0"><animateMotion dur="3.6s" begin="1.6s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1" keyTimes="0;1"><mpath xlink:href="#e_jt3"/></animateMotion><animate attributeName="opacity" values="0;0.45;0.45;0" keyTimes="0;0.2;0.8;1" dur="3.6s" begin="1.6s" repeatCount="indefinite"/></circle>
-<text x="480" y="108" fill="#6b7580" font-size="10.5" font-weight="600" text-anchor="middle" letter-spacing="0.3">1 &#183; orient &#8212; always runs first</text>
-<text x="480" y="232" fill="#6b7580" font-size="10.5" font-weight="600" text-anchor="middle" letter-spacing="0.3">2 &#183; go targeted &#8212; interchangeable, pick one by the lead</text>
-<text x="345" y="474" fill="#6b7580" font-size="10.5" font-weight="600" text-anchor="middle" letter-spacing="0.3">3 &#183; response &#8212; advisory</text>
-<g transform="translate(480,198) rotate(45)"><rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="#0d1b2e" stroke="#58a6ff" stroke-width="1.6"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.4;0.4;1;1;0.4" keyTimes="0;0.18;0.22;0.95;1"/></rect></g>
-<rect x="59.0" y="239.0" width="182" height="50" rx="12" fill="none" stroke="#58a6ff" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.1;0.4;0.1" dur="2.8s" begin="0.0s" repeatCount="indefinite"/></rect>
-<rect x="62.0" y="242.0" width="176" height="44" rx="10" fill="#0e1319" stroke="#2a3a4d" stroke-width="1.2"/>
-<rect x="62.0" y="242.0" width="176" height="3.5" rx="1.75" fill="#58a6ff" opacity="0.4"/>
-<text x="150" y="268" fill="#5b6672" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">detect_foothold</text>
-<rect x="460.0" y="239.0" width="176" height="50" rx="12" fill="none" stroke="#58a6ff" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.1;0.4;0.1" dur="2.8s" begin="0.65s" repeatCount="indefinite"/></rect>
-<rect x="463.0" y="242.0" width="170" height="44" rx="10" fill="#0e1319" stroke="#2a3a4d" stroke-width="1.2"/>
-<rect x="463.0" y="242.0" width="170" height="3.5" rx="1.75" fill="#58a6ff" opacity="0.4"/>
-<text x="548" y="268" fill="#5b6672" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">imds_exposure</text>
-<rect x="641.0" y="239.0" width="202" height="50" rx="12" fill="none" stroke="#58a6ff" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.1;0.4;0.1" dur="2.8s" begin="1.3s" repeatCount="indefinite"/></rect>
-<rect x="644.0" y="242.0" width="196" height="44" rx="10" fill="#0e1319" stroke="#2a3a4d" stroke-width="1.2"/>
-<rect x="644.0" y="242.0" width="196" height="3.5" rx="1.75" fill="#58a6ff" opacity="0.4"/>
-<text x="742" y="268" fill="#5b6672" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">guardduty_signatures</text>
-<rect x="225.0" y="117.0" width="210" height="50" rx="12" fill="none" stroke="#2dd4bf" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.55;1;0.55" dur="3.2s" begin="0.0s" repeatCount="indefinite"/></rect>
-<rect x="228.0" y="120.0" width="204" height="44" rx="10" fill="#07211d" stroke="#2dd4bf" stroke-width="1.2"/>
-<rect x="228.0" y="120.0" width="204" height="3.5" rx="1.75" fill="#2dd4bf" opacity="1"/>
-<text x="330" y="146" fill="#e6edf3" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">baseline_account</text>
-<rect x="374.0" y="111.0" width="52" height="16" rx="8" fill="#07211d" stroke="#2dd4bf" stroke-width="1"/><text x="400.0" y="123.0" fill="#2dd4bf" font-size="9" font-weight="700" text-anchor="middle" letter-spacing="0.5">ALWAYS</text>
-<rect x="509.0" y="117.0" width="242" height="50" rx="12" fill="none" stroke="#2dd4bf" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.55;1;0.55" dur="3.2s" begin="0.5s" repeatCount="indefinite"/></rect>
-<rect x="512.0" y="120.0" width="236" height="44" rx="10" fill="#07211d" stroke="#2dd4bf" stroke-width="1.2"/>
-<rect x="512.0" y="120.0" width="236" height="3.5" rx="1.75" fill="#2dd4bf" opacity="1"/>
-<text x="630" y="146" fill="#e6edf3" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">assess_logging_coverage</text>
-<rect x="690.0" y="111.0" width="52" height="16" rx="8" fill="#07211d" stroke="#2dd4bf" stroke-width="1"/><text x="716.0" y="123.0" fill="#2dd4bf" font-size="9" font-weight="700" text-anchor="middle" letter-spacing="0.5">ALWAYS</text>
-<rect x="243.0" y="239.0" width="204" height="50" rx="12" fill="none" stroke="#58a6ff" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.31;0.33;0.95;1"/></rect>
-<rect x="246.0" y="242.0" width="198" height="44" rx="10" fill="#0d1b2e" stroke="#58a6ff" stroke-width="1.2"/>
-<rect x="246.0" y="242.0" width="198" height="3.5" rx="1.75" fill="#58a6ff" opacity="1"/>
-<text x="345" y="268" fill="#e6edf3" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">compromised_credential</text>
-<rect x="137.0" y="327.0" width="156" height="46" rx="12" fill="none" stroke="#3fb950" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.46;0.48;0.95;1"/></rect>
-<rect x="140.0" y="330.0" width="150" height="40" rx="10" fill="#0d1f14" stroke="#3fb950" stroke-width="1.2"/>
-<rect x="140.0" y="330.0" width="150" height="3.5" rx="1.75" fill="#3fb950" opacity="1"/>
-<text x="215" y="348" fill="#e6edf3" font-size="12.5" font-weight="700" text-anchor="middle">CloudTrail</text>
-<text x="215" y="363" fill="#8b949e" font-size="9.5" text-anchor="middle">LookupEvents</text>
-<rect x="267.0" y="327.0" width="156" height="46" rx="12" fill="none" stroke="#3fb950" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.46;0.48;0.95;1"/></rect>
-<rect x="270.0" y="330.0" width="150" height="40" rx="10" fill="#0d1f14" stroke="#3fb950" stroke-width="1.2"/>
-<rect x="270.0" y="330.0" width="150" height="3.5" rx="1.75" fill="#3fb950" opacity="1"/>
-<text x="345" y="348" fill="#e6edf3" font-size="12.5" font-weight="700" text-anchor="middle">Describe · Get</text>
-<text x="345" y="363" fill="#8b949e" font-size="9.5" text-anchor="middle">· List reads</text>
-<rect x="397.0" y="327.0" width="156" height="46" rx="12" fill="none" stroke="#3fb950" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.46;0.48;0.95;1"/></rect>
-<rect x="400.0" y="330.0" width="150" height="40" rx="10" fill="#0d1f14" stroke="#3fb950" stroke-width="1.2"/>
-<rect x="400.0" y="330.0" width="150" height="3.5" rx="1.75" fill="#3fb950" opacity="1"/>
-<text x="475" y="348" fill="#e6edf3" font-size="12.5" font-weight="700" text-anchor="middle">merge</text>
-<text x="475" y="363" fill="#8b949e" font-size="9.5" text-anchor="middle">timeline</text>
-<rect x="244.0" y="406.0" width="202" height="52" rx="12" fill="none" stroke="#d29922" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.62;0.64;0.95;1"/></rect>
-<rect x="247.0" y="409.0" width="196" height="46" rx="10" fill="#1d1708" stroke="#d29922" stroke-width="1.2"/>
-<rect x="247.0" y="409.0" width="196" height="3.5" rx="1.75" fill="#d29922" opacity="1"/>
-<text x="345" y="430" fill="#e6edf3" font-size="12.5" font-weight="700" text-anchor="middle">evidence bundle</text>
-<text x="345" y="445" fill="#8b949e" font-size="9.5" text-anchor="middle">findings · timeline · audit trail</text>
-<rect x="216.0" y="484.0" width="258" height="52" rx="12" fill="none" stroke="#f0883e" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.78;0.8;0.95;1"/></rect>
-<rect x="219.0" y="487.0" width="252" height="46" rx="10" fill="#1f1309" stroke="#f0883e" stroke-width="1.2" stroke-dasharray="5 4"/>
-<rect x="219.0" y="487.0" width="252" height="3.5" rx="1.75" fill="#f0883e" opacity="1"/>
-<text x="345" y="508" fill="#e6edf3" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">recommend_containment</text>
-<text x="345" y="523" fill="#8b949e" font-size="9.5" text-anchor="middle">advisory CLI · the human runs it</text>
-<circle cx="480" cy="60" r="46" fill="url(#rootGlow)"><animate attributeName="r" values="40;50;40" dur="3s" repeatCount="indefinite"/></circle>
-<rect x="401.0" y="34.0" width="158" height="52" rx="12" fill="none" stroke="#a371f7" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0;0;0.95;1"/></rect>
-<rect x="404.0" y="37.0" width="152" height="46" rx="10" fill="#160f26" stroke="#a371f7" stroke-width="1.2"/>
-<rect x="404.0" y="37.0" width="152" height="3.5" rx="1.75" fill="#a371f7" opacity="1"/>
-<text x="480" y="58" fill="#e6edf3" font-size="12.5" font-weight="700" text-anchor="middle">agent</text>
-<text x="480" y="73" fill="#8b949e" font-size="9.5" text-anchor="middle">orient, then pick by the lead</text>
-<text x="480.0" y="548" fill="#8b949e" font-size="12" text-anchor="middle">orient always &#183; then one targeted scenario &#183; read-only &#183; deterministic &#183; containment is advised, never run</text>
+<circle r="3.4" fill="#c9ddff" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.24;0.33;1"><mpath xlink:href="#e_jc"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.23;0.24;0.33;0.342;1"/></circle>
+<circle r="3.4" fill="#86e59a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.38;0.46;1"><mpath xlink:href="#e_cs"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.37;0.38;0.46;0.472;1"/></circle>
+<circle r="3.4" fill="#86e59a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.6;0.68;1"><mpath xlink:href="#e_se"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.59;0.6;0.68;0.692;1"/></circle>
+<circle r="3.4" fill="#f0b24a" opacity="0"><animateMotion dur="5.2s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.74;0.84;1"><mpath xlink:href="#e_ef"/></animateMotion><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.73;0.74;0.84;0.852;1"/></circle>
+<circle r="3.2" cy="356" fill="#86e59a" opacity="0"><animate attributeName="cx" dur="5.2s" repeatCount="indefinite" values="300;300;660;660" keyTimes="0;0.48;0.58;1"/><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.47;0.48;0.58;0.59;1"/></circle>
+<circle r="2.4" fill="#58a6ff" opacity="0"><animateMotion dur="3.6s" begin="0.0s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1" keyTimes="0;1"><mpath xlink:href="#e_jp0"/></animateMotion><animate attributeName="opacity" values="0;0.4;0.4;0" keyTimes="0;0.2;0.8;1" dur="3.6s" begin="0.0s" repeatCount="indefinite"/></circle>
+<circle r="2.4" fill="#58a6ff" opacity="0"><animateMotion dur="3.6s" begin="0.8s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1" keyTimes="0;1"><mpath xlink:href="#e_jp1"/></animateMotion><animate attributeName="opacity" values="0;0.4;0.4;0" keyTimes="0;0.2;0.8;1" dur="3.6s" begin="0.8s" repeatCount="indefinite"/></circle>
+<circle r="2.4" fill="#58a6ff" opacity="0"><animateMotion dur="3.6s" begin="1.6s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1" keyTimes="0;1"><mpath xlink:href="#e_jp2"/></animateMotion><animate attributeName="opacity" values="0;0.4;0.4;0" keyTimes="0;0.2;0.8;1" dur="3.6s" begin="1.6s" repeatCount="indefinite"/></circle>
+<circle cx="158" cy="148" r="13" fill="#0b0f14" stroke="#2dd4bf" stroke-width="1.6"/><text x="158" y="152" fill="#2dd4bf" font-size="13" font-weight="700" text-anchor="middle">1</text><text x="138" y="146" fill="#2dd4bf" font-size="11" font-weight="700" text-anchor="end" letter-spacing="0.6">ORIENT</text><text x="138" y="160" fill="#6b7580" font-size="9.5" text-anchor="end">always runs first</text>
+<circle cx="158" cy="272" r="13" fill="#0b0f14" stroke="#58a6ff" stroke-width="1.6"/><text x="158" y="276" fill="#58a6ff" font-size="13" font-weight="700" text-anchor="middle">2</text><text x="138" y="270" fill="#58a6ff" font-size="11" font-weight="700" text-anchor="end" letter-spacing="0.6">TARGET</text><text x="138" y="284" fill="#6b7580" font-size="9.5" text-anchor="end">pick one by the lead</text>
+<circle cx="158" cy="512" r="13" fill="#0b0f14" stroke="#f0883e" stroke-width="1.6"/><text x="158" y="516" fill="#f0883e" font-size="13" font-weight="700" text-anchor="middle">3</text><text x="138" y="510" fill="#f0883e" font-size="11" font-weight="700" text-anchor="end" letter-spacing="0.6">RESPOND</text><text x="138" y="524" fill="#6b7580" font-size="9.5" text-anchor="end">advisory only</text>
+<g transform="translate(480,204) rotate(45)"><rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="#0d1b2e" stroke="#58a6ff" stroke-width="1.6"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.4;0.4;1;1;0.4" keyTimes="0;0.18;0.22;0.95;1"/></rect></g>
+<rect x="194.0" y="249.0" width="156" height="46" rx="12" fill="none" stroke="#58a6ff" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.1;0.4;0.1" dur="2.8s" begin="0.0s" repeatCount="indefinite"/></rect>
+<rect x="197.0" y="252.0" width="150" height="40" rx="10" fill="#0e1319" stroke="#2a3a4d" stroke-width="1.2"/>
+<rect x="197.0" y="252.0" width="150" height="3.5" rx="1.75" fill="#58a6ff" opacity="0.4"/>
+<text x="272" y="276" fill="#6b7684" font-size="10" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">detect_foothold</text>
+<rect x="608.0" y="249.0" width="156" height="46" rx="12" fill="none" stroke="#58a6ff" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.1;0.4;0.1" dur="2.8s" begin="0.65s" repeatCount="indefinite"/></rect>
+<rect x="611.0" y="252.0" width="150" height="40" rx="10" fill="#0e1319" stroke="#2a3a4d" stroke-width="1.2"/>
+<rect x="611.0" y="252.0" width="150" height="3.5" rx="1.75" fill="#58a6ff" opacity="0.4"/>
+<text x="686" y="276" fill="#6b7684" font-size="10" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">imds_exposure</text>
+<rect x="778.0" y="249.0" width="156" height="46" rx="12" fill="none" stroke="#58a6ff" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.1;0.4;0.1" dur="2.8s" begin="1.3s" repeatCount="indefinite"/></rect>
+<rect x="781.0" y="252.0" width="150" height="40" rx="10" fill="#0e1319" stroke="#2a3a4d" stroke-width="1.2"/>
+<rect x="781.0" y="252.0" width="150" height="3.5" rx="1.75" fill="#58a6ff" opacity="0.4"/>
+<text x="856" y="276" fill="#6b7684" font-size="10" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">guardduty_signatures</text>
+<rect x="229.0" y="123.0" width="206" height="50" rx="12" fill="none" stroke="#2dd4bf" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.55;1;0.55" dur="3.2s" begin="0.0s" repeatCount="indefinite"/></rect>
+<rect x="232.0" y="126.0" width="200" height="44" rx="10" fill="#07211d" stroke="#2dd4bf" stroke-width="1.2"/>
+<rect x="232.0" y="126.0" width="200" height="3.5" rx="1.75" fill="#2dd4bf" opacity="1"/>
+<text x="332" y="152" fill="#e6edf3" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">baseline_account</text>
+<rect x="507.0" y="123.0" width="242" height="50" rx="12" fill="none" stroke="#2dd4bf" stroke-width="2" opacity="0.28"><animate attributeName="opacity" values="0.55;1;0.55" dur="3.2s" begin="0.5s" repeatCount="indefinite"/></rect>
+<rect x="510.0" y="126.0" width="236" height="44" rx="10" fill="#07211d" stroke="#2dd4bf" stroke-width="1.2"/>
+<rect x="510.0" y="126.0" width="236" height="3.5" rx="1.75" fill="#2dd4bf" opacity="1"/>
+<text x="628" y="152" fill="#e6edf3" font-size="11.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">assess_logging_coverage</text>
+<rect x="369.0" y="244.0" width="222" height="56" rx="12" fill="none" stroke="#58a6ff" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.31;0.33;0.95;1"/></rect>
+<rect x="372.0" y="247.0" width="216" height="50" rx="10" fill="#0d1b2e" stroke="#58a6ff" stroke-width="1.2"/>
+<rect x="372.0" y="247.0" width="216" height="3.5" rx="1.75" fill="#58a6ff" opacity="1"/>
+<text x="480" y="276" fill="#e6edf3" font-size="12.5" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">compromised_credential</text>
+<rect x="232.0" y="331.0" width="496" height="50" rx="12" fill="#0a1410" stroke="#1f3a2a" stroke-width="1.2"/>
+<text x="244.0" y="325.0" fill="#3fb950" font-size="9" font-weight="600" opacity="0.85" letter-spacing="0.3">fixed read-only steps, in order</text>
+<rect x="247.0" y="338.0" width="138" height="36" rx="8" fill="#0d1f14" stroke="#2f6b43" stroke-width="1.1"/>
+<text x="316" y="354" fill="#e6edf3" font-size="10.5" font-weight="700" text-anchor="middle">LookupEvents</text>
+<text x="316" y="367" fill="#8b949e" font-size="8.5" text-anchor="middle">CloudTrail</text>
+<rect x="411.0" y="338.0" width="138" height="36" rx="8" fill="#0d1f14" stroke="#2f6b43" stroke-width="1.1"/>
+<text x="480" y="354" fill="#e6edf3" font-size="10.5" font-weight="700" text-anchor="middle">Describe / Get</text>
+<text x="480" y="367" fill="#8b949e" font-size="8.5" text-anchor="middle">List reads</text>
+<rect x="575.0" y="338.0" width="138" height="36" rx="8" fill="#0d1f14" stroke="#2f6b43" stroke-width="1.1"/>
+<text x="644" y="354" fill="#e6edf3" font-size="10.5" font-weight="700" text-anchor="middle">merge</text>
+<text x="644" y="367" fill="#8b949e" font-size="8.5" text-anchor="middle">timeline</text>
+<text x="398" y="360" fill="#3fb950" font-size="13" font-weight="700" text-anchor="middle">&#8594;</text>
+<text x="562" y="360" fill="#3fb950" font-size="13" font-weight="700" text-anchor="middle">&#8594;</text>
+<rect x="375.0" y="410.0" width="210" height="52" rx="12" fill="none" stroke="#d29922" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.66;0.68;0.95;1"/></rect>
+<rect x="378.0" y="413.0" width="204" height="46" rx="10" fill="#1d1708" stroke="#d29922" stroke-width="1.2"/>
+<rect x="378.0" y="413.0" width="204" height="3.5" rx="1.75" fill="#d29922" opacity="1"/>
+<text x="480" y="434" fill="#e6edf3" font-size="12.5" font-weight="700" text-anchor="middle">evidence bundle</text>
+<text x="480" y="449" fill="#8b949e" font-size="9.5" text-anchor="middle">findings · timeline · audit trail</text>
+<rect x="348.0" y="486.0" width="264" height="52" rx="12" fill="none" stroke="#f0883e" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0.82;0.84;0.95;1"/></rect>
+<rect x="351.0" y="489.0" width="258" height="46" rx="10" fill="#1f1309" stroke="#f0883e" stroke-width="1.2" stroke-dasharray="5 4"/>
+<rect x="351.0" y="489.0" width="258" height="3.5" rx="1.75" fill="#f0883e" opacity="1"/>
+<text x="480" y="510" fill="#e6edf3" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">recommend_containment</text>
+<text x="480" y="525" fill="#8b949e" font-size="9.5" text-anchor="middle">advisory · the human runs it</text>
+<circle cx="480" cy="66" r="46" fill="url(#rootGlow)"><animate attributeName="r" values="40;50;40" dur="3s" repeatCount="indefinite"/></circle>
+<rect x="402.0" y="40.0" width="156" height="52" rx="12" fill="none" stroke="#a371f7" stroke-width="2" opacity="0.28"><animate attributeName="opacity" dur="5.2s" repeatCount="indefinite" values="0.28;0.28;1;1;0.28" keyTimes="0;0;0;0.95;1"/></rect>
+<rect x="405.0" y="43.0" width="150" height="46" rx="10" fill="#160f26" stroke="#a371f7" stroke-width="1.2"/>
+<rect x="405.0" y="43.0" width="150" height="3.5" rx="1.75" fill="#a371f7" opacity="1"/>
+<text x="480" y="64" fill="#e6edf3" font-size="12.5" font-weight="700" text-anchor="middle">agent</text>
+<text x="480" y="79" fill="#8b949e" font-size="9.5" text-anchor="middle">selects a scenario</text>
+<text x="480.0" y="578" fill="#8b949e" font-size="12" text-anchor="middle">deterministic &#8212; the same scenario yields the same findings on every run</text>
 </svg>
