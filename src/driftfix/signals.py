@@ -78,3 +78,45 @@ def is_iam_write(name: str) -> bool:
         or is_credential_implant(name)
         or is_policy_grant(name)
     )
+
+
+# --- Call outcome: did the action actually take effect? --------------------
+#
+# CloudTrail stamps a failed call with an ``errorCode``; an empty/absent code
+# means the API call succeeded and the action took effect. A denied or failed
+# attempt is still signal -- a compromised principal probing what its key can
+# reach -- but it changed nothing, so it must never be scored at the same
+# severity as a completed action. Matching on the event name alone (ignoring
+# errorCode) makes a wall of AccessDenied look identical to a real compromise.
+
+# Codes that specifically mean "the principal lacked permission" (an attacker
+# probing), as opposed to a benign failure (throttling, already-exists, ...).
+_DENIED_ERROR_CODES = frozenset(
+    {
+        "AccessDenied",
+        "AccessDeniedException",
+        "Client.UnauthorizedOperation",
+        "UnauthorizedOperation",
+        "Client.AuthFailure",
+    }
+)
+
+
+def call_succeeded(event: object) -> bool:
+    """True when the event carries no errorCode -- i.e. the action took effect."""
+    return not getattr(event, "error_code", None)
+
+
+def is_access_denied(event: object) -> bool:
+    """True when the event failed specifically because access was denied."""
+    code = getattr(event, "error_code", None) or ""
+    return code in _DENIED_ERROR_CODES or code.endswith("AccessDenied")
+
+
+def split_by_outcome(events: list) -> tuple[list, list]:
+    """Partition events into ``(succeeded, failed)`` by presence of an errorCode."""
+    succeeded: list = []
+    failed: list = []
+    for ev in events:
+        (succeeded if call_succeeded(ev) else failed).append(ev)
+    return succeeded, failed

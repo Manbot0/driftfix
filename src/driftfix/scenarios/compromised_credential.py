@@ -167,17 +167,44 @@ def persistence_check(ctx: IncidentContext) -> None:
             for k in meta
         ]
 
-    if hits:
+    succeeded, failed = signals.split_by_outcome(hits)
+    if succeeded:
+        detail = (
+            "This key created IAM principals/credentials, a hallmark of an "
+            "attacker establishing persistence: "
+            + ", ".join(sorted({h.name for h in succeeded}))
+        )
+        if failed:
+            detail += (
+                f" ({len(failed)} further persistence attempt(s) failed or were "
+                "denied -- recorded below.)"
+            )
         ctx.bundle.add_finding(
             step="persistence_check",
             severity=Severity.HIGH,
-            title=f"{len(hits)} persistence action(s) performed by this key",
+            title=f"{len(succeeded)} persistence action(s) performed by this key",
+            detail=detail,
+            evidence=[
+                {"events": [_ev(h) for h in succeeded + failed],
+                 "current_user_keys": current_keys}
+            ],
+        )
+    elif failed:
+        ctx.bundle.add_finding(
+            step="persistence_check",
+            severity=Severity.MEDIUM,
+            title=f"{len(failed)} persistence attempt(s) by this key failed or were denied",
             detail=(
-                "This key created IAM principals/credentials, a hallmark of an "
-                "attacker establishing persistence: "
-                + ", ".join(sorted({h.name for h in hits}))
+                "This key attempted to create IAM principals/credentials but every "
+                "call failed (e.g. AccessDenied) -- no persistence was established, "
+                "yet attempted IAM writes from this key are a strong sign it is "
+                "compromised and probing: "
+                + ", ".join(sorted({h.name for h in failed}))
             ),
-            evidence=[{"events": [ _ev(h) for h in hits ], "current_user_keys": current_keys}],
+            evidence=[
+                {"events": [_ev(h) for h in failed],
+                 "current_user_keys": current_keys}
+            ],
         )
     else:
         ctx.bundle.add_finding(
@@ -191,16 +218,37 @@ def persistence_check(ctx: IncidentContext) -> None:
 
 def privilege_escalation(ctx: IncidentContext) -> None:
     hits = _match(ctx, _is_privilege)
-    if hits:
+    succeeded, failed = signals.split_by_outcome(hits)
+    if succeeded:
+        detail = (
+            "This key modified IAM permissions, consistent with privilege "
+            "escalation: " + ", ".join(sorted({h.name for h in succeeded}))
+        )
+        if failed:
+            detail += (
+                f" ({len(failed)} further permission-change attempt(s) failed or "
+                "were denied -- recorded below.)"
+            )
         ctx.bundle.add_finding(
             step="privilege_escalation",
             severity=Severity.CRITICAL,
-            title=f"{len(hits)} privilege/permission change(s) by this key",
+            title=f"{len(succeeded)} privilege/permission change(s) by this key",
+            detail=detail,
+            evidence=[{"events": [_ev(h) for h in succeeded + failed]}],
+        )
+    elif failed:
+        ctx.bundle.add_finding(
+            step="privilege_escalation",
+            severity=Severity.MEDIUM,
+            title=f"{len(failed)} privilege-escalation attempt(s) by this key failed or were denied",
             detail=(
-                "This key modified IAM permissions, consistent with privilege "
-                "escalation: " + ", ".join(sorted({h.name for h in hits}))
+                "This key attempted to modify IAM permissions but every call failed "
+                "(e.g. AccessDenied) -- no privileges were gained, yet attempted "
+                "permission changes from this key indicate it is compromised and "
+                "probing for an escalation path: "
+                + ", ".join(sorted({h.name for h in failed}))
             ),
-            evidence=[{"events": [ _ev(h) for h in hits ]}],
+            evidence=[{"events": [_ev(h) for h in failed]}],
         )
     else:
         ctx.bundle.add_finding(
@@ -213,17 +261,38 @@ def privilege_escalation(ctx: IncidentContext) -> None:
 
 def lateral_movement(ctx: IncidentContext) -> None:
     hits = _match(ctx, _is_lateral)
-    if hits:
+    succeeded, failed = signals.split_by_outcome(hits)
+    if succeeded:
+        detail = (
+            "This key assumed roles or minted session/federation tokens, "
+            "which can be used to pivot: "
+            + ", ".join(sorted({h.name for h in succeeded}))
+        )
+        if failed:
+            detail += (
+                f" ({len(failed)} further role/session attempt(s) failed or were "
+                "denied -- recorded below.)"
+            )
         ctx.bundle.add_finding(
             step="lateral_movement",
             severity=Severity.HIGH,
-            title=f"{len(hits)} role/session action(s) by this key",
+            title=f"{len(succeeded)} role/session action(s) by this key",
+            detail=detail,
+            evidence=[{"events": [_ev(h) for h in succeeded + failed]}],
+        )
+    elif failed:
+        ctx.bundle.add_finding(
+            step="lateral_movement",
+            severity=Severity.LOW,
+            title=f"{len(failed)} role/session attempt(s) by this key failed or were denied",
             detail=(
-                "This key assumed roles or minted session/federation tokens, "
-                "which can be used to pivot: "
-                + ", ".join(sorted({h.name for h in hits}))
+                "This key attempted to assume roles or mint session/federation "
+                "tokens but every call failed (e.g. AccessDenied) -- no pivot "
+                "succeeded. Denied AssumeRole is also common for benign apps, so "
+                "this is noted at low severity: "
+                + ", ".join(sorted({h.name for h in failed}))
             ),
-            evidence=[{"events": [ _ev(h) for h in hits ]}],
+            evidence=[{"events": [_ev(h) for h in failed]}],
         )
     else:
         ctx.bundle.add_finding(
@@ -278,4 +347,7 @@ def _ev(ev: ParsedEvent) -> dict[str, Any]:
         "source_ip": ev.source_ip,
         "user_agent": ev.user_agent,
         "error_code": ev.error_code,
+        "succeeded": signals.call_succeeded(ev),
+        "username": ev.username,
+        "identity_type": ev.identity_type,
     }

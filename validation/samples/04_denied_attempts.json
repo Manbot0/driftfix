@@ -1,0 +1,39 @@
+{
+  "name": "denied-attempts-no-breach",
+  "description": "Leaked key probes hard but lacks permission: recon succeeds, then CreateAccessKey, AttachUserPolicy and AssumeRole all return AccessDenied. No action took effect, so the incident must top out at MEDIUM (attempt), never the CRITICAL of a successful chain.",
+  "scenario": "compromised_credential",
+  "params": {
+    "access_key_id": "AKIAEXAMPLE7654321",
+    "lookback_days": 14,
+    "regions": ["us-east-1"]
+  },
+  "responses": {
+    "iam:get_access_key_last_used": {
+      "UserName": "deploy-bot",
+      "AccessKeyLastUsed": {"ServiceName": "iam", "Region": "us-east-1"}
+    },
+    "iam:list_access_keys": {
+      "AccessKeyMetadata": [
+        {"UserName": "deploy-bot", "AccessKeyId": "AKIAEXAMPLE7654321", "Status": "Active"}
+      ]
+    }
+  },
+  "events_by_region": {
+    "us-east-1": [
+      {"name": "DescribeInstances", "ip": "203.0.113.10", "time": "2026-12-20T10:00:00+00:00"},
+      {"name": "ListUsers", "ip": "198.51.100.5", "time": "2026-12-21T02:00:00+00:00"},
+      {"name": "CreateAccessKey", "ip": "198.51.100.5", "time": "2026-12-21T02:01:00+00:00", "error": "AccessDenied"},
+      {"name": "AttachUserPolicy", "ip": "198.51.100.5", "time": "2026-12-21T02:02:00+00:00", "error": "AccessDenied"},
+      {"name": "AssumeRole", "ip": "198.51.100.5", "time": "2026-12-21T02:03:00+00:00", "error": "AccessDenied"}
+    ]
+  },
+  "expect": {
+    "highest_severity": "medium",
+    "findings": {
+      "source_analysis": "medium",
+      "persistence_check": "medium",
+      "privilege_escalation": "medium",
+      "lateral_movement": "low"
+    }
+  }
+}

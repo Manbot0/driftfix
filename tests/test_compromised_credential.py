@@ -160,6 +160,48 @@ def test_full_attack_chain_flags_critical():
     assert bundle["errors"] == []
 
 
+def test_all_denied_chain_is_not_critical():
+    # Identical event NAMES to the full chain, but every state-changing call was
+    # denied. Nothing took effect, so this must read as an attempt, never the
+    # critical of a real breach.
+    events = [
+        _ct_event("ListUsers", "198.51.100.5", "2026-12-21T02:00:00+00:00"),
+        _ct_event("CreateAccessKey", "198.51.100.5", "2026-12-21T02:01:00+00:00", error="AccessDenied"),
+        _ct_event("AttachUserPolicy", "198.51.100.5", "2026-12-21T02:02:00+00:00", error="AccessDenied"),
+        _ct_event("AssumeRole", "198.51.100.5", "2026-12-21T02:03:00+00:00", error="AccessDenied"),
+    ]
+    bundle = _run(events).to_dict()
+    steps = {f["step"]: f["severity"] for f in bundle["findings"]}
+    assert steps["persistence_check"] == Severity.MEDIUM.value
+    assert steps["privilege_escalation"] == Severity.MEDIUM.value
+    assert steps["lateral_movement"] == Severity.LOW.value
+    assert bundle["highest_severity"] != "critical"
+    assert bundle["errors"] == []
+
+
+def test_mixed_outcome_keeps_full_severity_but_records_the_denied():
+    # One CreateAccessKey succeeds, another is denied: persistence still HIGH,
+    # and the denied attempt is still carried in the evidence (not dropped).
+    events = [
+        _ct_event("CreateAccessKey", "198.51.100.5", "2026-12-21T02:01:00+00:00"),
+        _ct_event("CreateLoginProfile", "198.51.100.5", "2026-12-21T02:02:00+00:00", error="AccessDenied"),
+    ]
+    findings = {f["step"]: f for f in _run(events).to_dict()["findings"]}
+    assert findings["persistence_check"]["severity"] == Severity.HIGH.value
+    recorded = findings["persistence_check"]["evidence"][0]["events"]
+    outcomes = {e["name"]: e["succeeded"] for e in recorded}
+    assert outcomes == {"CreateAccessKey": True, "CreateLoginProfile": False}
+
+
+def test_evidence_carries_principal_and_outcome():
+    events = [_ct_event("AttachUserPolicy", "198.51.100.5", "2026-12-21T02:02:00+00:00", error="AccessDenied")]
+    findings = {f["step"]: f for f in _run(events).to_dict()["findings"]}
+    ev = findings["privilege_escalation"]["evidence"][0]["events"][0]
+    assert ev["username"] == USER          # principal is now in the evidence
+    assert ev["error_code"] == "AccessDenied"
+    assert ev["succeeded"] is False
+
+
 def test_timeline_is_sorted_chronologically():
     events = [
         _ct_event("ListUsers", "198.51.100.5", "2026-12-21T02:00:00+00:00"),

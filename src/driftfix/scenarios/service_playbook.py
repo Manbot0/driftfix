@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import coverage as _coverage
+from .. import signals
 from ..cloudtrail import ParsedEvent, collect_management_events, resolve_regions
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
@@ -24,6 +25,16 @@ _SEV = {
     "medium": Severity.MEDIUM,
     "low": Severity.LOW,
     "info": Severity.INFO,
+}
+# When every matched call failed/was denied, the behaviour did not take effect,
+# so the scenario drops one severity level (floored at LOW -- an attempt is still
+# worth surfacing). This keeps a wall of AccessDenied from reading as a breach.
+_DOWNGRADE = {
+    Severity.CRITICAL: Severity.HIGH,
+    Severity.HIGH: Severity.MEDIUM,
+    Severity.MEDIUM: Severity.LOW,
+    Severity.LOW: Severity.LOW,
+    Severity.INFO: Severity.INFO,
 }
 MAX_SAMPLE = 25
 
@@ -104,18 +115,35 @@ def evaluate(ctx: IncidentContext) -> None:
             continue
 
         fired += 1
+        succeeded, failed = signals.split_by_outcome(matched)
         sample = [
             {"event": e.name, "time": e.time, "source_ip": e.source_ip,
-             "identity_type": e.identity_type}
+             "identity_type": e.identity_type, "username": e.username,
+             "error_code": e.error_code, "succeeded": signals.call_succeeded(e)}
             for e in matched[:MAX_SAMPLE]
         ]
         desc = sc["rationale"]
+        base_sev = _SEV[sc["severity"]]
+        if succeeded:
+            severity = base_sev
+            title = sc["title"]
+        else:
+            # Every matched call failed or was denied: the action did not take
+            # effect. Downgrade and relabel so it reads as an attempt.
+            severity = _DOWNGRADE[base_sev]
+            title = sc["title"] + " (attempted; all calls failed/denied)"
+            desc += (
+                " NOTE: every matched call carries an errorCode (failed or denied), "
+                "so the action did not take effect -- treat as an attempt, not a "
+                "completed action."
+            )
         if sc.get("log_source", "management") == "data":
             desc += " (Matched from data-event logs.)"
         ctx.bundle.add_finding(
-            sc["id"], _SEV[sc["severity"]], sc["title"], desc,
+            sc["id"], severity, title, desc,
             evidence=[
-                {"match_count": len(matched), "kind": sc["kind"], "matches": sample},
+                {"match_count": len(matched), "succeeded_count": len(succeeded),
+                 "failed_count": len(failed), "kind": sc["kind"], "matches": sample},
                 {"containment": sc["containment"]},
             ],
         )

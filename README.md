@@ -41,6 +41,11 @@ reproducible, cheap on the model, and safe to point at a live account.
   actions, which stay stable across campaigns, and there is no IOC feed of
   known-bad addresses. A few checks do also read the source IP or user agent
   (off-instance credential use, pentest-distro and Lambda user agents).
+- ⚖️ **Outcome-aware severity.** A finding reads the CloudTrail `errorCode`: a
+  call that *succeeded* scores at full severity, while one that *failed or was
+  denied* (`AccessDenied`, …) is downgraded and relabelled an **attempt** — so a
+  wall of denied probes never reads as a completed breach. The acting principal
+  and the error are kept in every finding's evidence.
 - 🔑 **Flexible auth.** Standard boto3 credential chain: static keys, a named
   profile, environment variables, or an assumed role.
 

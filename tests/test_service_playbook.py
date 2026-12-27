@@ -11,14 +11,18 @@ from driftfix.scenarios import service_playbook
 ACCOUNT = "123456789012"
 
 
-def _event(name, source, ts="2026-12-20T10:00:00+00:00", ip="203.0.113.9", itype="IAMUser"):
+def _event(name, source, ts="2026-12-20T10:00:00+00:00", ip="203.0.113.9",
+           itype="IAMUser", err=None, user="ir-user"):
     inner = {
         "eventName": name, "eventSource": source, "eventTime": ts,
-        "sourceIPAddress": ip, "userIdentity": {"type": itype},
+        "sourceIPAddress": ip, "userIdentity": {"type": itype, "userName": user},
     }
+    if err:
+        inner["errorCode"] = err
     return {
         "EventId": f"evt-{name}", "EventName": name, "EventSource": source,
-        "EventTime": datetime.fromisoformat(ts), "CloudTrailEvent": json.dumps(inner),
+        "EventTime": datetime.fromisoformat(ts), "Username": user,
+        "CloudTrailEvent": json.dumps(inner),
     }
 
 
@@ -60,6 +64,29 @@ def test_iam_privilege_escalation_fires():
     hit = _finding(bundle, "privilege_escalation")
     assert hit and hit[0]["severity"] == "high"
     assert bundle["highest_severity"] == "high"
+
+
+def test_denied_only_match_is_downgraded_and_relabelled():
+    # Same AttachUserPolicy that fires HIGH when it succeeds, but denied: the
+    # action never took effect, so it drops to MEDIUM and is marked an attempt.
+    bundle = _run("iam", [_event("AttachUserPolicy", "iam.amazonaws.com", err="AccessDenied")])
+    hit = _finding(bundle, "privilege_escalation")[0]
+    assert hit["severity"] == "medium"                      # downgraded from high
+    assert "attempted" in hit["title"].lower()
+    stats = hit["evidence"][0]
+    assert stats["succeeded_count"] == 0 and stats["failed_count"] == 1
+    sample = stats["matches"][0]
+    assert sample["error_code"] == "AccessDenied"
+    assert sample["succeeded"] is False
+    assert sample["username"] == "ir-user"                  # principal in evidence
+
+
+def test_succeeded_match_keeps_full_severity_with_outcome_counts():
+    bundle = _run("iam", [_event("AttachUserPolicy", "iam.amazonaws.com")])
+    hit = _finding(bundle, "privilege_escalation")[0]
+    assert hit["severity"] == "high"
+    stats = hit["evidence"][0]
+    assert stats["succeeded_count"] == 1 and stats["failed_count"] == 0
 
 
 def test_event_source_filter_excludes_other_services():
