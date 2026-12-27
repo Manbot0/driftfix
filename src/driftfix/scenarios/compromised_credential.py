@@ -18,12 +18,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import allowlist as _allowlist
 from .. import signals
 from ..cloudtrail import ParsedEvent, collect_management_events, resolve_regions
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
 
 SCENARIO = "compromised_credential"
+
+# How many suppressed events to sample in the allowlist finding.
+_SUPPRESS_SAMPLE = 25
 
 
 # Behavioural matchers (by family, via the shared `signals` module) so every
@@ -95,8 +99,16 @@ def collect_activity(ctx: IncidentContext) -> None:
         attributes=attributes,
         step="collect_activity",
     )
-    ctx.cache["events"] = events
-    for ev in events:
+    # Operator allowlist: hold out events attributable to a known-benign actor
+    # (e.g. this key used from an automation source network). Every analysis
+    # step below reads the flagged set via _events; suppressed events are kept
+    # in the allowlist_suppressed finding for transparency.
+    al = _allowlist.Allowlist.from_params(ctx.params.get("allowlist"))
+    flagged, expected = al.partition(events)
+    ctx.cache["events"] = flagged
+    ctx.cache["expected_events"] = expected
+    ctx.cache["allowlist"] = al
+    for ev in flagged:
         ctx.bundle.add_timeline(
             timestamp=ev.time,
             event=ev.name,
@@ -104,6 +116,11 @@ def collect_activity(ctx: IncidentContext) -> None:
             detail=(f"error={ev.error_code}" if ev.error_code else ""),
         )
     swept = ctx.cache.get("collection_stats", {}).get("regions_queried", list(regions))
+    suppressed_note = (
+        f" {len(expected)} event(s) matched an allowlisted actor and were held "
+        "out of the analysis (see allowlist_suppressed)."
+        if expected else ""
+    )
     ctx.bundle.add_finding(
         step="collect_activity",
         severity=Severity.INFO,
@@ -111,9 +128,31 @@ def collect_activity(ctx: IncidentContext) -> None:
         detail=(
             f"Found {len(events)} CloudTrail events for this key over the last "
             f"{ctx.params['lookback_days']} days across {len(swept)} region(s) "
-            "(us-east-1 first, where global IAM/STS events are recorded)."
+            f"(us-east-1 first, where global IAM/STS events are recorded).{suppressed_note}"
         ),
-        evidence=[{"event_count": len(events), "regions_queried": swept}],
+        evidence=[{"event_count": len(events), "analysed_count": len(flagged),
+                   "suppressed_count": len(expected), "regions_queried": swept}],
+    )
+
+
+def allowlist_suppressed(ctx: IncidentContext) -> None:
+    expected = ctx.cache.get("expected_events", [])
+    if not expected:
+        return
+    al = ctx.cache.get("allowlist")
+    ctx.bundle.add_finding(
+        step="allowlist_suppressed",
+        severity=Severity.INFO,
+        title=f"{len(expected)} event(s) suppressed by allowlist",
+        detail=(
+            f"{len(expected)} collected event(s) were attributable only to "
+            "allowlisted (known-benign) actors and were held out of the analysis. "
+            "They are retained here for review -- an allowlisted actor that is "
+            "itself compromised would still appear in this list."
+        ),
+        evidence=[{"suppressed_count": len(expected),
+                   "allowlist_reasons": al.reason_counts(expected),
+                   "events": [_ev(e) for e in expected[:_SUPPRESS_SAMPLE]]}],
     )
 
 
@@ -307,6 +346,7 @@ def build_playbook() -> list[Step]:
     return [
         Step("identify_principal", identify_principal),
         Step("collect_activity", collect_activity),
+        Step("allowlist_suppressed", allowlist_suppressed),
         Step("source_analysis", source_analysis),
         Step("persistence_check", persistence_check),
         Step("privilege_escalation", privilege_escalation),
@@ -320,12 +360,14 @@ def run(
     lookback_days: int = 14,
     region: str | None = None,
     regions: list[str] | None = None,
+    allowlist: dict[str, Any] | None = None,
 ) -> EvidenceBundle:
     params = {
         "access_key_id": access_key_id,
         "lookback_days": lookback_days,
         "region": region,
         "regions": regions,
+        "allowlist": allowlist,
     }
     return run_playbook(SCENARIO, build_playbook(), session, params)
 

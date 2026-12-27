@@ -42,11 +42,7 @@ MAX_SAMPLE = 25
 
 def _reason_counts(al: _allowlist.Allowlist, events: list[ParsedEvent]) -> dict[str, int]:
     """Count expected events by the allowlist rule that matched each."""
-    counts: dict[str, int] = {}
-    for e in events:
-        reason = al.match_reason(e) or "unknown"
-        counts[reason] = counts.get(reason, 0) + 1
-    return dict(sorted(counts.items()))
+    return al.reason_counts(events)
 
 
 def _event_matches(ev: ParsedEvent, hunt: dict[str, Any]) -> bool:

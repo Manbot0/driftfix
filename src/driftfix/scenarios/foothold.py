@@ -27,12 +27,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import allowlist as _allowlist
 from .. import signals
 from ..cloudtrail import ParsedEvent, lookup_events
 from ..evidence import EvidenceBundle, Severity
 from ..runner import IncidentContext, Step, run_playbook
 
 SCENARIO = "foothold"
+
+# How many suppressed events to sample in the allowlist finding.
+_SUPPRESS_SAMPLE = 25
 
 # Global-service events (IAM, STS, Organizations, Identity Center) are recorded
 # in us-east-1.
@@ -141,12 +145,43 @@ def collect_activity(ctx: IncidentContext) -> None:
         "Collect management-event history to find foothold-establishing actions.",
     )
     events = lookup_events(ct, lookback_days=lookback)
-    ctx.cache["events"] = events
+    # Operator allowlist: events attributable to a known-benign actor are held
+    # out of every matcher below (they all read the flagged set via _events),
+    # but recorded in the allowlist_suppressed finding for transparency.
+    al = _allowlist.Allowlist.from_params(ctx.params.get("allowlist"))
+    flagged, expected = al.partition(events)
+    ctx.cache["events"] = flagged
+    ctx.cache["expected_events"] = expected
+    ctx.cache["allowlist"] = al
+    suppressed_note = (
+        f" {len(expected)} event(s) matched an allowlisted actor and were "
+        "held out of the analysis (see allowlist_suppressed)."
+        if expected else ""
+    )
     ctx.bundle.add_finding(
         "collect_activity", Severity.INFO, "Activity collected",
         f"Collected {len(events)} management events over the last {lookback} "
-        f"day(s) (bounded sample).",
-        evidence=[{"event_count": len(events)}],
+        f"day(s) (bounded sample).{suppressed_note}",
+        evidence=[{"event_count": len(events), "analysed_count": len(flagged),
+                   "suppressed_count": len(expected)}],
+    )
+
+
+def allowlist_suppressed(ctx: IncidentContext) -> None:
+    expected = ctx.cache.get("expected_events", [])
+    if not expected:
+        return
+    al = ctx.cache.get("allowlist")
+    ctx.bundle.add_finding(
+        "allowlist_suppressed", Severity.INFO,
+        f"{len(expected)} event(s) suppressed by allowlist",
+        f"{len(expected)} collected event(s) were attributable only to "
+        "allowlisted (known-benign) actors and were held out of the foothold "
+        "analysis. They are retained here for review -- an allowlisted actor "
+        "that is itself compromised would still appear in this list.",
+        evidence=[{"suppressed_count": len(expected),
+                   "allowlist_reasons": al.reason_counts(expected),
+                   "events": [_ev(e) for e in expected[:_SUPPRESS_SAMPLE]]}],
     )
 
 
@@ -394,6 +429,7 @@ def build_playbook() -> list[Step]:
     return [
         Step("caller_identity", caller_identity),
         Step("collect_activity", collect_activity),
+        Step("allowlist_suppressed", allowlist_suppressed),
         Step("new_principals", new_principals),
         Step("credential_implants", credential_implants),
         Step("privilege_grants", privilege_grants),
@@ -404,8 +440,17 @@ def build_playbook() -> list[Step]:
     ]
 
 
-def run(session: Any, lookback_days: int = 14, region: str | None = None) -> EvidenceBundle:
-    params = {"lookback_days": lookback_days, "region": region or DEFAULT_REGION}
+def run(
+    session: Any,
+    lookback_days: int = 14,
+    region: str | None = None,
+    allowlist: dict[str, Any] | None = None,
+) -> EvidenceBundle:
+    params = {
+        "lookback_days": lookback_days,
+        "region": region or DEFAULT_REGION,
+        "allowlist": allowlist,
+    }
     return run_playbook(SCENARIO, build_playbook(), session, params)
 
 

@@ -49,12 +49,13 @@ reproducible, cheap on the model, and safe to point at a live account.
 - 🤫 **Allowlist known-benign actors.** Routine automation (a CI/CD deploy role,
   an operations source network, a change-management user-agent) legitimately
   performs the very actions scenarios hunt for. Pass an `allowlist`
-  (`principals` / `source_ips` (IPs or CIDRs) / `user_agents`) to
-  `run_service_playbook` and events attributable only to those actors are
-  **recorded but suppressed** — they stop raising findings without blinding the
-  scenario, since a partially-allowlisted scenario is still scored on its
-  remaining events and an allowlisted-but-compromised actor stays visible in the
-  evidence.
+  (`principals` / `source_ips` (IPs or CIDRs) / `user_agents`) to any of
+  `run_service_playbook`, `investigate_compromised_credential`, `detect_foothold`
+  or `detect_guardduty_signatures`, and events attributable only to those actors
+  are **recorded but suppressed** — they stop raising findings without blinding
+  the scenario, since the analysis is still scored on the remaining events and an
+  allowlisted-but-compromised actor stays visible in the evidence (under an
+  `allowlist_suppressed` finding, or the service playbook's suppression record).
 - 🔑 **Flexible auth.** Standard boto3 credential chain: static keys, a named
   profile, environment variables, or an assumed role.
 

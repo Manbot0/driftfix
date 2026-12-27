@@ -106,6 +106,23 @@ def _run(events, extra_keys=0):
     return cc.run(session, KEY, lookback_days=14)
 
 
+def test_allowlist_suppresses_events_from_a_known_network():
+    # The key is used from a known automation network (held out) and from an
+    # external IP (still scored): persistence_check fires on the flagged one.
+    events = {"us-east-1": [
+        _ct_event("CreateUser", "10.0.0.5", "2026-12-21T02:00:00+00:00"),
+        _ct_event("CreateAccessKey", "203.0.113.9", "2026-12-21T03:00:00+00:00"),
+    ]}
+    session = FakeSession(events, regions=["us-east-1"])
+    bundle = cc.run(session, KEY, lookback_days=14, regions=["us-east-1"],
+                    allowlist={"source_ips": ["10.0.0.0/8"]}).to_dict()
+    sup = [f for f in bundle["findings"] if f["step"] == "allowlist_suppressed"][0]
+    assert sup["evidence"][0]["suppressed_count"] == 1
+    assert sup["evidence"][0]["allowlist_reasons"] == {"source_ip=10.0.0.5": 1}
+    pc = [f for f in bundle["findings"] if f["step"] == "persistence_check"][0]
+    assert pc["severity"] == "high"  # the flagged CreateAccessKey still fires
+
+
 def test_sweep_visits_us_east_1_first_and_catches_iam_activity():
     # The persistence signal (CreateUser, a global IAM event) is only in
     # us-east-1; a benign event sits in eu-west-1. A correct sweep reaches both
@@ -228,6 +245,7 @@ def test_steps_run_in_deterministic_order():
     assert [s.name for s in playbook] == [
         "identify_principal",
         "collect_activity",
+        "allowlist_suppressed",
         "source_analysis",
         "persistence_check",
         "privilege_escalation",

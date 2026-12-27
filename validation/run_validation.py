@@ -45,6 +45,7 @@ def _dispatch(sample: dict, session: ReplaySession):
             p.get("lookback_days", 14),
             p.get("region"),
             p.get("regions"),
+            p.get("allowlist"),
         )
     if name == "guardduty_signatures":
         return guardduty_signatures.run(
@@ -53,12 +54,14 @@ def _dispatch(sample: dict, session: ReplaySession):
             p.get("region"),
             p.get("regions"),
             p.get("compute_roles"),
+            p.get("allowlist"),
         )
     if name == "foothold":
         return foothold.run(
             session,
             p.get("lookback_days", 14),
             p.get("region"),
+            p.get("allowlist"),
         )
     if name == "imds":
         return imds.run(

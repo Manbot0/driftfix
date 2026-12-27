@@ -139,3 +139,11 @@ class Allowlist:
         for ev in events:
             (expected if self.is_expected(ev) else flagged).append(ev)
         return flagged, expected
+
+    def reason_counts(self, events: list[Any]) -> dict[str, int]:
+        """Count events by the allowlist rule that matched each (sorted)."""
+        counts: dict[str, int] = {}
+        for ev in events:
+            reason = self.match_reason(ev) or "unknown"
+            counts[reason] = counts.get(reason, 0) + 1
+        return dict(sorted(counts.items()))

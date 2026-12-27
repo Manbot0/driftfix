@@ -35,6 +35,7 @@ def investigate_compromised_credential(
     lookback_days: int = 14,
     region: str | None = None,
     regions: list[str] | None = None,
+    allowlist: dict[str, Any] | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Investigate a suspected-compromised IAM access key (read-only).
@@ -53,6 +54,11 @@ def investigate_compromised_credential(
             the account's enabled regions are enumerated automatically. The sweep
             always visits us-east-1 first, so global IAM/STS activity is not
             missed even when another region is the default.
+        allowlist: Optional known-benign actors to suppress (reduce noise). A dict
+            with any of "principals" (user/role name or ARN substrings),
+            "source_ips" (exact IPs or CIDRs), "user_agents" (substrings). Events
+            attributable only to an allowlisted actor are recorded under
+            allowlist_suppressed but excluded from the analysis steps.
         profile: Optional named AWS profile to use for credentials.
 
     Returns:
@@ -61,7 +67,7 @@ def investigate_compromised_credential(
     """
     session = GuardedSession(region=region, profile=profile)
     bundle = compromised_credential.run(
-        session, access_key_id, lookback_days, region, regions
+        session, access_key_id, lookback_days, region, regions, allowlist
     )
     return bundle.to_dict()
 
@@ -106,6 +112,7 @@ def baseline_account(
 def detect_foothold(
     lookback_days: int = 14,
     region: str | None = None,
+    allowlist: dict[str, Any] | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Detect how an attacker is maintaining a foothold on the account (read-only).
@@ -121,6 +128,12 @@ def detect_foothold(
         region: AWS region for the clients. Global-service events (IAM, STS,
             Organizations, Identity Center) are recorded in us-east-1, which is
             the default when unset.
+        allowlist: Optional known-benign actors to suppress (reduce noise). A dict
+            with any of "principals" (user/role name or ARN substrings, e.g.
+            ["ci-deployer"]), "source_ips" (exact IPs or CIDRs), "user_agents"
+            (substrings, e.g. ["terraform"]). Events attributable only to an
+            allowlisted actor are recorded under allowlist_suppressed but excluded
+            from the foothold analysis.
         profile: Optional named AWS profile to use for credentials.
 
     Returns:
@@ -129,7 +142,7 @@ def detect_foothold(
     """
     effective_region = region or foothold.DEFAULT_REGION
     session = GuardedSession(region=effective_region, profile=profile)
-    bundle = foothold.run(session, lookback_days, effective_region)
+    bundle = foothold.run(session, lookback_days, effective_region, allowlist)
     return bundle.to_dict()
 
 
@@ -173,6 +186,7 @@ def detect_guardduty_signatures(
     region: str | None = None,
     regions: list[str] | None = None,
     compute_roles: list[str] | None = None,
+    allowlist: dict[str, Any] | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Match GuardDuty-equivalent signatures in CloudTrail management events (read-only).
@@ -209,6 +223,12 @@ def detect_guardduty_signatures(
             execution roles. Naming them lets the credential-exfiltration check
             cover ResourceCredentialExfiltration for those roles; the EC2
             instance case is always covered.
+        allowlist: Optional known-benign actors to suppress (reduce noise). A dict
+            with any of "principals" (user/role name or ARN substrings),
+            "source_ips" (exact IPs or CIDRs), "user_agents" (substrings, e.g.
+            ["aws-cloudformation"]). Events attributable only to an allowlisted
+            actor are recorded under allowlist_suppressed but excluded from
+            signature evaluation.
         profile: Optional named AWS profile to use for credentials.
 
     Returns:
@@ -218,7 +238,7 @@ def detect_guardduty_signatures(
     effective_region = region or "us-east-1"
     session = GuardedSession(region=effective_region, profile=profile)
     bundle = guardduty_signatures.run(
-        session, lookback_days, effective_region, regions, compute_roles
+        session, lookback_days, effective_region, regions, compute_roles, allowlist
     )
     return bundle.to_dict()
 

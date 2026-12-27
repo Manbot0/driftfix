@@ -76,6 +76,29 @@ def _run(events, **kwargs):
     return gd.run(FakeSession(events), lookback_days=14, regions=["us-east-1"], **kwargs).to_dict()
 
 
+def test_allowlist_suppresses_matched_events():
+    # Two StopLogging calls: one from a CloudFormation user-agent (held out),
+    # one without (still fires the CloudTrailLoggingDisabled signature).
+    events = [
+        _event("StopLogging", source="cloudtrail.amazonaws.com",
+               user_agent="aws-cloudformation/1.0 exec-env/AWS_ECS"),
+        _event("StopLogging", source="cloudtrail.amazonaws.com", ip="203.0.113.9"),
+    ]
+    bundle = _run(events, allowlist={"user_agents": ["aws-cloudformation"]})
+    sup = [f for f in bundle["findings"] if f["step"] == "allowlist_suppressed"][0]
+    assert sup["severity"] == "info"
+    assert sup["evidence"][0]["suppressed_count"] == 1
+    assert sup["evidence"][0]["allowlist_reasons"] == {"user_agent~aws-cloudformation": 1}
+    # the non-allowlisted StopLogging still fires
+    assert [f for f in bundle["findings"]
+            if f["step"] == "cloudtrail_logging_disabled" and f["severity"] != "info"]
+
+
+def test_allowlist_absent_adds_no_suppressed_finding():
+    bundle = _run([_event("StopLogging", source="cloudtrail.amazonaws.com")])
+    assert not [f for f in bundle["findings"] if f["step"] == "allowlist_suppressed"]
+
+
 def _step(bundle, step, sev=None):
     found = [f for f in bundle["findings"] if f["step"] == step]
     if sev:
@@ -359,7 +382,8 @@ def test_audit_trail_and_step_order():
     assert ("cloudtrail", "LookupEvents") in ops
     assert all(a["purpose"] for a in b["actions"])
     assert [s.name for s in gd.build_playbook()] == [
-        "caller_identity", "collect_activity", "cloudtrail_logging_disabled",
+        "caller_identity", "collect_activity", "allowlist_suppressed",
+        "cloudtrail_logging_disabled",
         "password_policy_weakened", "root_credential_usage",
         "short_term_root_credential_usage", "pentest_user_agent",
         "s3_block_public_access_disabled", "s3_public_access_granted",

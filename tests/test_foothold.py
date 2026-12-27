@@ -63,6 +63,47 @@ def _run(events):
     return foothold.run(FakeSession(events), lookback_days=14).to_dict()
 
 
+def _run_al(events, allowlist):
+    return foothold.run(
+        FakeSession(events), lookback_days=14, allowlist=allowlist
+    ).to_dict()
+
+
+def test_allowlist_partially_suppresses_and_still_fires_on_flagged():
+    # Two admin grants: one from an allowlisted automation network (held out),
+    # one from an external IP (still fires CRITICAL).
+    events = [
+        _event("AttachUserPolicy", "2026-12-21T02:00:00+00:00", ip="10.0.0.5",
+               policy_arn=foothold.ADMIN_POLICY_ARN),
+        _event("AttachUserPolicy", "2026-12-21T03:00:00+00:00", ip="203.0.113.9",
+               policy_arn=foothold.ADMIN_POLICY_ARN),
+    ]
+    bundle = _run_al(events, {"source_ips": ["10.0.0.0/8"]})
+    pg = [f for f in bundle["findings"] if f["step"] == "privilege_grants"][0]
+    assert pg["severity"] == "critical"
+    sup = [f for f in bundle["findings"] if f["step"] == "allowlist_suppressed"][0]
+    assert sup["severity"] == "info"
+    ev = sup["evidence"][0]
+    assert ev["suppressed_count"] == 1
+    assert ev["allowlist_reasons"] == {"source_ip=10.0.0.5": 1}
+
+
+def test_allowlist_can_fully_suppress_a_matcher():
+    # The only principal-creation is from the allowlisted network: new_principals
+    # sees nothing flagged and stays INFO.
+    events = [_event("CreateUser", "2026-12-21T02:00:00+00:00", ip="10.0.0.5")]
+    bundle = _run_al(events, {"source_ips": ["10.0.0.0/8"]})
+    np = [f for f in bundle["findings"] if f["step"] == "new_principals"][0]
+    assert np["severity"] == "info"
+    assert [f for f in bundle["findings"] if f["step"] == "allowlist_suppressed"]
+
+
+def test_no_allowlist_finding_without_a_match():
+    # Default (no allowlist) adds no allowlist_suppressed finding.
+    bundle = _run([_event("CreateUser", "2026-12-21T02:00:00+00:00")])
+    assert not [f for f in bundle["findings"] if f["step"] == "allowlist_suppressed"]
+
+
 def _step(bundle, step):
     return next(f for f in bundle["findings"] if f["step"] == step)
 
@@ -167,6 +208,7 @@ def test_audit_trail_and_order():
     assert [s.name for s in foothold.build_playbook()] == [
         "caller_identity",
         "collect_activity",
+        "allowlist_suppressed",
         "new_principals",
         "credential_implants",
         "privilege_grants",
