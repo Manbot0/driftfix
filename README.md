@@ -44,12 +44,13 @@ reproducible, cheap on the model, and safe to point at a live account.
 | 🦶 `detect_foothold` | Find how an attacker is maintaining access (IAM-focused). |
 | 🔧 `investigate_imds_exposure` | IMDS exposure + instance-role credential theft. |
 | 🛰️ `detect_guardduty_signatures` | GuardDuty-equivalent exact-match signatures over management events. |
+| 🖥️ `investigate_ec2_host` | Host-level reach via SSM: reachability, read inventory, and a (never-executed) collection plan. |
 | 📚 `list_service_playbooks` | List the services that have a per-service playbook. |
 | ▶️ `run_service_playbook` | Run one service's behavioural playbook against CloudTrail. |
 | 🔦 `assess_logging_coverage` | Enumerate logging posture; label every scenario covered vs blind. |
 | 🛡️ `recommend_containment` | Turn any findings into advisory containment steps + CLI. |
 
-The first five are **hand-built scenarios** (bespoke, multi-step logic). The
+The first six are **hand-built scenarios** (bespoke, multi-step logic). The
 service playbooks are a **spec-driven library** (one data file per service).
 `recommend_containment` works on the output of any of them.
 
@@ -167,6 +168,33 @@ compute-identity marker for them.
 > `PutBucketLogging`/`PutBucketPolicy`) and the CloudTrail `userIdentity`
 > reference, plus the GuardDuty finding-type docs for the behaviour each
 > reproduces.
+
+### 🖥️ `investigate_ec2_host`
+
+Answers "can we investigate what is happening *on* this EC2 host?". CloudTrail
+shows what the API did; this shows whether AWS Systems Manager (SSM) can reach
+the box, what SSM already knows about it, and — as a reviewable **plan, never
+executed** — the exact command to collect host evidence. Read-only, deterministic.
+
+1. **caller_identity** (STS) — operating account/principal.
+2. **discover_ssm** (`ssm:DescribeInstanceInformation`) — which instances are
+   SSM-managed and **Online** (reachable now). A requested instance with no agent,
+   or not Online, is reported as **out of reach** — no host visibility is implied
+   where there is none.
+3. **read_inventory** (`ssm:ListInventoryEntries`) — the host application/network
+   inventory SSM has **already** collected, read without running anything.
+4. **recent_commands** (`ssm:ListCommands`) — prior SSM Run Command history on the
+   host (your IR — or an attacker's RCE); prior arbitrary-command runs are flagged.
+5. **collection_plan** (derived, **no API call**) — the exact `ssm:SendCommand`
+   (read-only shell / PowerShell: processes, network, accounts, SSH keys,
+   cron/tasks, services, recent files, logs) a responder would issue.
+
+> **Read-only line:** this tool makes only `Describe`/`List` SSM calls and **never**
+> runs a command. `ssm:SendCommand` is a mutating operation the read-only guard
+> refuses outright, so execution cannot happen through the server — the plan is
+> data for a human to review and run. The design for an explicit, opt-in executor
+> (fenced like the Athena bootstrap, never weakening the guard) is written up in
+> [`docs/ssm-host-response.md`](docs/ssm-host-response.md) and intentionally unbuilt.
 
 ---
 

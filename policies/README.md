@@ -22,12 +22,23 @@ chain.
 | `cloudtrail:GetEventSelectors` | coverage | Read management/data event selectors and read/write type. |
 | `config:DescribeConfigurationRecorders` | coverage | Enumerate AWS Config recorders. |
 | `config:DescribeConfigurationRecorderStatus` | coverage | Check whether Config is recording. |
+| `ssm:DescribeInstanceInformation` | ssm_host | Find which EC2 instances are SSM-managed and Online (reachable for host work). |
+| `ssm:ListInventoryEntries` | ssm_host | Read the host software/network inventory SSM already holds (no execution). |
+| `ssm:ListCommands` | ssm_host | List SSM Run Command history on a host (prior IR, or an attacker's RCE). |
 
 The `foothold` scenario reads entirely from CloudTrail plus `GetCallerIdentity`,
 so it needs no permissions beyond those above. The `guardduty_signatures`
 scenario (GuardDuty-equivalent management-event matches) likewise reads only
 CloudTrail management events, plus `GetCallerIdentity` and `DescribeRegions` for
 the multi-region sweep -- it adds **no new permission** to the policy.
+
+The `ssm_host` scenario (`investigate_ec2_host`) adds only the three read-only
+SSM actions above. It deliberately does **not** request `ssm:SendCommand`: it
+produces a host-collection *plan* and never runs a command. An opt-in executor
+that actually issues `SendCommand` (plus `ssm:GetCommandInvocation` to read
+results) is intentionally unbuilt; if it is ever added, those two permissions go
+in a **separate** policy an operator attaches deliberately, never in this
+read-only one. See `docs/ssm-host-response.md`.
 
 All actions are read-only. The server additionally enforces read-only at the
 API layer (see `readonly_guard.py`), so even a broader policy could not be used

@@ -34,6 +34,16 @@
         "config:DescribeConfigurationRecorderStatus"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "SsmHostReachReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:DescribeInstanceInformation",
+        "ssm:ListInventoryEntries",
+        "ssm:ListCommands"
+      ],
+      "Resource": "*"
     }
   ]
 }

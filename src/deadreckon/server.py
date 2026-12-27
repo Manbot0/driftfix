@@ -22,6 +22,7 @@ from .scenarios import (
     hunter,
     imds,
     service_playbook,
+    ssm_host,
 )
 
 mcp = MCPServer("deadreckon")
@@ -210,6 +211,54 @@ def detect_guardduty_signatures(
     bundle = guardduty_signatures.run(
         session, lookback_days, effective_region, regions, compute_roles
     )
+    return bundle.to_dict()
+
+
+@mcp.tool()
+def investigate_ec2_host(
+    instance_ids: list[str] | None = None,
+    region: str | None = None,
+    regions: list[str] | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Assess host-level reach to EC2 instance(s) via SSM and plan collection (read-only).
+
+    Answers "can we investigate what is happening *on* this EC2 host?". The logs
+    show what the API did; this shows whether SSM can reach the box, what SSM has
+    already collected about it, and -- as a reviewable plan, never executed -- the
+    exact command we would run to gather host evidence.
+
+    Runs a fixed, read-only playbook:
+      - discover which instances are SSM-managed and Online (reachable now);
+      - read the host software/network inventory SSM already holds (no execution);
+      - list SSM Run Command history on the host (prior IR, or an attacker's RCE);
+      - emit a host-collection PLAN: the exact `ssm:SendCommand` (read-only shell /
+        PowerShell commands -- processes, network, accounts, SSH keys, cron/tasks,
+        services, recent files, logs) a responder would issue.
+
+    Honest about reach: an instance with no SSM Agent, or not Online, is reported
+    as out of reach -- there is no host visibility without the agent, and this tool
+    says so rather than implying a clean host.
+
+    Strictly read-only: it makes only Describe/List SSM calls and NEVER runs a
+    command. `ssm:SendCommand` is refused by the read-only guard; the plan is data
+    for a human to review and run (see docs/ssm-host-response.md for the opt-in
+    executor design).
+
+    Args:
+        instance_ids: The EC2 instance IDs to investigate (e.g. ["i-0abc..."]).
+            Omit to assess every SSM-managed instance in the swept regions.
+        region: Home region for region enumeration (default us-east-1).
+        regions: Explicit regions to sweep; omitted enumerates enabled regions.
+        profile: Optional named AWS profile to use for credentials.
+
+    Returns:
+        A structured evidence bundle: reachability, read inventory, prior command
+        history, the (unexecuted) collection plan, the audit trail, and any errors.
+    """
+    effective_region = region or "us-east-1"
+    session = GuardedSession(region=effective_region, profile=profile)
+    bundle = ssm_host.run(session, instance_ids, effective_region, regions)
     return bundle.to_dict()
 
 
