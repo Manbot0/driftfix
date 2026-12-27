@@ -9,7 +9,7 @@ ACCOUNT = "123456789012"
 
 
 def _event(name, ts, source="iam.amazonaws.com", ip="198.51.100.5",
-           user_agent="aws-cli/2.0", policy_arn=None, config_type=None):
+           user_agent="aws-cli/2.0", policy_arn=None, config_type=None, error=None):
     inner = {
         "eventName": name,
         "eventTime": ts,
@@ -19,6 +19,8 @@ def _event(name, ts, source="iam.amazonaws.com", ip="198.51.100.5",
         "awsRegion": "us-east-1",
         "userIdentity": {"type": "IAMUser", "userName": "attacker"},
     }
+    if error:
+        inner["errorCode"] = error
     params = {}
     if policy_arn:
         params["policyArn"] = policy_arn
@@ -173,3 +175,49 @@ def test_audit_trail_and_order():
         "identity_center",
         "control_tampering",
     ]
+
+
+# --- outcome-aware severity: denied foothold attempts must not read as a breach
+
+def test_denied_only_actions_are_downgraded_and_marked_attempts():
+    ts = "2026-12-21T02:00:00+00:00"
+    bundle = _run([
+        _event("CreateUser", ts, error="AccessDenied"),
+        _event("CreateAccessKey", ts, error="AccessDenied"),
+        _event("AttachUserPolicy", ts, policy_arn=foothold.ADMIN_POLICY_ARN, error="AccessDenied"),
+        _event("AssumeRole", ts, source="sts.amazonaws.com", error="AccessDenied"),
+        _event("StopLogging", ts, source="cloudtrail.amazonaws.com", error="AccessDenied"),
+    ])
+    # Each would-be finding drops one level, and nothing is critical.
+    assert _step(bundle, "new_principals")["severity"] == "medium"
+    assert _step(bundle, "credential_implants")["severity"] == "medium"
+    assert _step(bundle, "privilege_grants")["severity"] == "high"      # admin CRITICAL -> HIGH
+    assert _step(bundle, "trust_and_federation")["severity"] == "medium"
+    assert _step(bundle, "control_tampering")["severity"] == "high"     # blinding CRITICAL -> HIGH
+    assert bundle["highest_severity"] != "critical"
+    for step in ("new_principals", "privilege_grants", "control_tampering"):
+        assert "attempted" in _step(bundle, step)["title"].lower()
+
+
+def test_denied_admin_grant_is_not_critical():
+    bundle = _run([
+        _event("AttachUserPolicy", "2026-12-21T02:00:00+00:00",
+               policy_arn=foothold.ADMIN_POLICY_ARN, error="AccessDenied"),
+    ])
+    grant = _step(bundle, "privilege_grants")
+    assert grant["severity"] == "high"            # downgraded from critical
+    assert "attempted" in grant["title"].lower()
+    ev = grant["evidence"][0]["events"][0]
+    assert ev["succeeded"] is False and ev["username"] == "attacker"
+
+
+def test_succeeded_action_keeps_full_severity_even_with_a_denied_sibling():
+    ts = "2026-12-21T02:00:00+00:00"
+    bundle = _run([
+        _event("CreateAccessKey", ts),                       # succeeded
+        _event("CreateLoginProfile", ts, error="AccessDenied"),  # denied
+    ])
+    impl = _step(bundle, "credential_implants")
+    assert impl["severity"] == "high"
+    outcomes = {e["name"]: e["succeeded"] for e in impl["evidence"][0]["events"]}
+    assert outcomes == {"CreateAccessKey": True, "CreateLoginProfile": False}

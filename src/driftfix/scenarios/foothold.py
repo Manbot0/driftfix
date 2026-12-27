@@ -69,6 +69,31 @@ SSO_SOURCE_PREFIXES = ("sso", "identitystore")
 # MFA configuration change marker seen when SSO MFA enforcement is weakened.
 MFA_CONFIG_TYPE = "APP_AUTHENTICATION_CONFIGURATION"
 
+# A foothold action that FAILED/was denied (errorCode set) changed nothing, so
+# it drops one severity level (floored at LOW -- an attempt is still worth
+# surfacing) and is relabelled. This keeps a wall of denied calls from reading
+# like an established foothold.
+_DOWNGRADE = {
+    Severity.CRITICAL: Severity.HIGH,
+    Severity.HIGH: Severity.MEDIUM,
+    Severity.MEDIUM: Severity.LOW,
+    Severity.LOW: Severity.LOW,
+    Severity.INFO: Severity.INFO,
+}
+_ATTEMPT_TITLE = " (attempted; all denied/failed)"
+_ATTEMPT_DESC = (
+    " NOTE: every matched call failed or was denied (errorCode set), so the "
+    "action did not take effect -- treat as an attempt, not a completed action."
+)
+
+
+def _denied_suffix(failed: list[ParsedEvent]) -> str:
+    """A trailing note when some calls in a succeeded finding were also denied."""
+    return (
+        f" ({len(failed)} further attempt(s) failed or were denied -- recorded below.)"
+        if failed else ""
+    )
+
 
 def _events(ctx: IncidentContext) -> list[ParsedEvent]:
     return ctx.cache.get("events", [])
@@ -127,66 +152,131 @@ def collect_activity(ctx: IncidentContext) -> None:
 
 def new_principals(ctx: IncidentContext) -> None:
     hits = _match(ctx, signals.is_principal_creation)
-    _pin(ctx, hits, "new principal")
-    sev = Severity.HIGH if hits else Severity.INFO
+    succeeded, failed = signals.split_by_outcome(hits)
+    _pin(ctx, succeeded + failed, "new principal")
+    if succeeded:
+        sev = Severity.HIGH
+        title = f"{len(succeeded)} IAM principal(s) created"
+        desc = (
+            "New IAM users or roles were created, which an attacker can use to "
+            "keep access independent of the entry credential." + _denied_suffix(failed)
+        )
+    elif failed:
+        sev = _DOWNGRADE[Severity.HIGH]
+        title = f"{len(failed)} IAM principal creation(s)" + _ATTEMPT_TITLE
+        desc = (
+            "CreateUser/CreateRole calls were attempted but all failed or were "
+            "denied -- no principal was created." + _ATTEMPT_DESC
+        )
+    else:
+        sev, title, desc = Severity.INFO, "No new IAM principals", (
+            "No CreateUser/CreateRole events in the window."
+        )
     ctx.bundle.add_finding(
-        "new_principals", sev,
-        f"{len(hits)} IAM principal(s) created" if hits else "No new IAM principals",
-        "New IAM users or roles were created, which an attacker can use to keep "
-        "access independent of the entry credential."
-        if hits else "No CreateUser/CreateRole events in the window.",
-        evidence=[{"events": [_ev(h) for h in hits]}],
+        "new_principals", sev, title, desc,
+        evidence=[{"events": [_ev(h) for h in succeeded + failed]}],
     )
 
 
 def credential_implants(ctx: IncidentContext) -> None:
     hits = _match(ctx, signals.is_credential_implant)
-    _pin(ctx, hits, "credential implant")
-    sev = Severity.HIGH if hits else Severity.INFO
+    succeeded, failed = signals.split_by_outcome(hits)
+    _pin(ctx, succeeded + failed, "credential implant")
+    if succeeded:
+        sev = Severity.HIGH
+        title = f"{len(succeeded)} credential/console-access implant(s)"
+        desc = (
+            "New access keys or login profiles were created. Login-profile "
+            "creation/modification grants console access and is a common foothold "
+            "technique: " + ", ".join(sorted({h.name for h in succeeded}))
+            + _denied_suffix(failed)
+        )
+    elif failed:
+        sev = _DOWNGRADE[Severity.HIGH]
+        title = f"{len(failed)} credential-implant attempt(s)" + _ATTEMPT_TITLE
+        desc = (
+            "Access-key/login-profile creation was attempted but all failed or "
+            "were denied -- no implant was created: "
+            + ", ".join(sorted({h.name for h in failed})) + _ATTEMPT_DESC
+        )
+    else:
+        sev, title, desc = Severity.INFO, "No credential implants", (
+            "No new access keys or login profiles in the window."
+        )
     ctx.bundle.add_finding(
-        "credential_implants", sev,
-        f"{len(hits)} credential/console-access implant(s)"
-        if hits else "No credential implants",
-        "New access keys or login profiles were created. Login-profile "
-        "creation/modification grants console access and is a common foothold "
-        "technique: " + ", ".join(sorted({h.name for h in hits}))
-        if hits else "No new access keys or login profiles in the window.",
-        evidence=[{"events": [_ev(h) for h in hits]}],
+        "credential_implants", sev, title, desc,
+        evidence=[{"events": [_ev(h) for h in succeeded + failed]}],
     )
 
 
 def privilege_grants(ctx: IncidentContext) -> None:
     hits = _match(ctx, signals.is_policy_grant)
-    _pin(ctx, hits, "privilege grant")
-    admin = [h for h in hits if _policy_arn(h) == ADMIN_POLICY_ARN]
-    if admin:
-        sev, headline = Severity.CRITICAL, "AdministratorAccess granted"
-    elif hits:
-        sev, headline = Severity.HIGH, f"{len(hits)} permission grant(s)"
+    succeeded, failed = signals.split_by_outcome(hits)
+    _pin(ctx, succeeded + failed, "privilege grant")
+    if succeeded:
+        admin = [h for h in succeeded if _policy_arn(h) == ADMIN_POLICY_ARN]
+        if admin:
+            sev, headline = Severity.CRITICAL, "AdministratorAccess granted"
+        else:
+            sev, headline = Severity.HIGH, f"{len(succeeded)} permission grant(s)"
+        desc = (
+            "Permissions were attached/modified, giving a principal standing "
+            "privilege" + (" including AdministratorAccess." if admin else ".")
+            + _denied_suffix(failed)
+        )
+    elif failed:
+        admin = [h for h in failed if _policy_arn(h) == ADMIN_POLICY_ARN]
+        would_be = Severity.CRITICAL if admin else Severity.HIGH
+        sev = _DOWNGRADE[would_be]
+        headline = (
+            "AdministratorAccess grant attempted" if admin
+            else f"{len(failed)} permission grant(s)"
+        ) + _ATTEMPT_TITLE
+        desc = (
+            "Permission grants were attempted"
+            + (" including AdministratorAccess" if admin else "")
+            + " but all failed or were denied -- no privilege was granted."
+            + _ATTEMPT_DESC
+        )
     else:
+        admin = []
         sev, headline = Severity.INFO, "No permission grants"
+        desc = "No policy attachments or inline-policy changes in the window."
     ctx.bundle.add_finding(
-        "privilege_grants", sev, headline,
-        "Permissions were attached/modified, giving a principal standing "
-        "privilege" + (" including AdministratorAccess." if admin else ".")
-        if hits else "No policy attachments or inline-policy changes in the window.",
-        evidence=[{"events": [_ev(h) for h in hits], "admin_grants": [_ev(a) for a in admin]}],
+        "privilege_grants", sev, headline, desc,
+        evidence=[{"events": [_ev(h) for h in succeeded + failed],
+                   "admin_grants": [_ev(a) for a in admin]}],
     )
 
 
 def trust_and_federation(ctx: IncidentContext) -> None:
     hits = _match(ctx, signals.is_trust_or_federation)
-    _pin(ctx, hits, "trust/federation")
-    sev = Severity.HIGH if hits else Severity.INFO
+    succeeded, failed = signals.split_by_outcome(hits)
+    _pin(ctx, succeeded + failed, "trust/federation")
+    if succeeded:
+        sev = Severity.HIGH
+        title = f"{len(succeeded)} trust-policy/federation action(s)"
+        desc = (
+            "Role trust-policy edits or federation/session tokens were seen. "
+            "GetFederationToken turns a long-lived key into console access; "
+            "UpdateAssumeRolePolicy can backdoor who may assume a role."
+            + _denied_suffix(failed)
+        )
+    elif failed:
+        sev = _DOWNGRADE[Severity.HIGH]
+        title = f"{len(failed)} trust-policy/federation action(s)" + _ATTEMPT_TITLE
+        desc = (
+            "Trust-policy edits or federation/session-token calls were attempted "
+            "but all failed or were denied -- no trust change or token took "
+            "effect." + _ATTEMPT_DESC
+        )
+    else:
+        sev, title, desc = Severity.INFO, "No trust/federation activity", (
+            "No UpdateAssumeRolePolicy/GetFederationToken/GetSessionToken."
+        )
     ctx.bundle.add_finding(
-        "trust_and_federation", sev,
-        f"{len(hits)} trust-policy/federation action(s)"
-        if hits else "No trust/federation activity",
-        "Role trust-policy edits or federation/session tokens were seen. "
-        "GetFederationToken turns a long-lived key into console access; "
-        "UpdateAssumeRolePolicy can backdoor who may assume a role."
-        if hits else "No UpdateAssumeRolePolicy/GetFederationToken/GetSessionToken.",
-        evidence=[{"events": [_ev(h) for h in hits]}],
+        "trust_and_federation", sev, title, desc,
+        evidence=[{"events": [_ev(h) for h in succeeded + failed]}],
     )
 
 
@@ -197,16 +287,32 @@ def lambda_backdoor(ctx: IncidentContext) -> None:
         and ev.user_agent
         and LAMBDA_USER_AGENT in ev.user_agent
     ]
-    _pin(ctx, hits, "IAM write from Lambda")
-    sev = Severity.CRITICAL if hits else Severity.INFO
+    succeeded, failed = signals.split_by_outcome(hits)
+    _pin(ctx, succeeded + failed, "IAM write from Lambda")
+    if succeeded:
+        sev = Severity.CRITICAL
+        title = f"{len(succeeded)} IAM write(s) made from Lambda"
+        desc = (
+            "IAM-modifying calls were made from Lambda (user agent contains "
+            f"{LAMBDA_USER_AGENT!r}), a 'persistence-as-a-service' pattern that "
+            "keeps working after the entry credential is revoked."
+            + _denied_suffix(failed)
+        )
+    elif failed:
+        sev = _DOWNGRADE[Severity.CRITICAL]
+        title = f"{len(failed)} IAM write(s) from Lambda" + _ATTEMPT_TITLE
+        desc = (
+            "IAM-modifying calls from Lambda (user agent contains "
+            f"{LAMBDA_USER_AGENT!r}) were attempted but all failed or were denied "
+            "-- no IAM change took effect." + _ATTEMPT_DESC
+        )
+    else:
+        sev, title, desc = Severity.INFO, "No IAM writes from Lambda", (
+            f"No IAM writes with a {LAMBDA_USER_AGENT!r} user agent."
+        )
     ctx.bundle.add_finding(
-        "lambda_backdoor", sev,
-        f"{len(hits)} IAM write(s) made from Lambda" if hits else "No IAM writes from Lambda",
-        "IAM-modifying calls were made from Lambda (user agent contains "
-        f"{LAMBDA_USER_AGENT!r}), a 'persistence-as-a-service' pattern that keeps "
-        "working after the entry credential is revoked."
-        if hits else f"No IAM writes with a {LAMBDA_USER_AGENT!r} user agent.",
-        evidence=[{"events": [_ev(h) for h in hits]}],
+        "lambda_backdoor", sev, title, desc,
+        evidence=[{"events": [_ev(h) for h in succeeded + failed]}],
     )
 
 
@@ -220,17 +326,29 @@ def identity_center(ctx: IncidentContext) -> None:
         if (ev.raw.get("requestParameters") or {}).get("configurationType") == MFA_CONFIG_TYPE
     ]
     _pin(ctx, sso_events, "identity center change")
-    if mfa_weakened:
+    mfa_ok, _mfa_failed = signals.split_by_outcome(mfa_weakened)
+    sso_ok, _sso_failed = signals.split_by_outcome(sso_events)
+    attempt = ""
+    if mfa_ok:
         sev, headline = Severity.HIGH, "Identity Center MFA configuration changed"
-    elif sso_events:
-        sev, headline = Severity.MEDIUM, f"{len(sso_events)} Identity Center change(s)"
+    elif sso_ok:
+        sev, headline = Severity.MEDIUM, f"{len(sso_ok)} Identity Center change(s)"
+    elif mfa_weakened:  # attempted MFA weakening, all denied/failed
+        sev, headline = _DOWNGRADE[Severity.HIGH], (
+            "Identity Center MFA configuration change" + _ATTEMPT_TITLE)
+        attempt = _ATTEMPT_DESC
+    elif sso_events:  # attempted SSO change, all denied/failed
+        sev, headline = _DOWNGRADE[Severity.MEDIUM], (
+            f"{len(sso_events)} Identity Center change(s)" + _ATTEMPT_TITLE)
+        attempt = _ATTEMPT_DESC
     else:
         sev, headline = Severity.INFO, "No Identity Center changes"
     ctx.bundle.add_finding(
         "identity_center", sev, headline,
-        "Identity Center (SSO) configuration changed. Attackers add SSO users/"
-        "permission sets and weaken MFA enforcement to keep console access"
-        + (f" (configurationType={MFA_CONFIG_TYPE})." if mfa_weakened else ".")
+        ("Identity Center (SSO) configuration changed. Attackers add SSO users/"
+         "permission sets and weaken MFA enforcement to keep console access"
+         + (f" (configurationType={MFA_CONFIG_TYPE})." if mfa_weakened else ".")
+         + attempt)
         if sso_events or mfa_weakened
         else "No SSO/Identity Center events in the window.",
         evidence=[{"events": [_ev(e) for e in sso_events],
@@ -240,22 +358,35 @@ def identity_center(ctx: IncidentContext) -> None:
 
 def control_tampering(ctx: IncidentContext) -> None:
     hits = _match(ctx, CONTROL_TAMPERING_EVENTS)
-    _pin(ctx, hits, "control tampering")
+    succeeded, failed = signals.split_by_outcome(hits)
+    _pin(ctx, succeeded + failed, "control tampering")
     # CloudTrail logging tamper is the most severe (it blinds detection).
-    blinding = [h for h in hits if h.name in {"StopLogging", "DeleteTrail"}]
-    if blinding:
-        sev = Severity.CRITICAL
-    elif hits:
-        sev = Severity.HIGH
+    _blinding = {"StopLogging", "DeleteTrail"}
+    if succeeded:
+        blinding = [h for h in succeeded if h.name in _blinding]
+        sev = Severity.CRITICAL if blinding else Severity.HIGH
+        title = f"{len(succeeded)} control-tampering action(s)"
+        desc = (
+            "Detective controls or org-wide trusted access were tampered with: "
+            + ", ".join(sorted({h.name for h in succeeded})) + _denied_suffix(failed)
+        )
+    elif failed:
+        blinding = [h for h in failed if h.name in _blinding]
+        would_be = Severity.CRITICAL if blinding else Severity.HIGH
+        sev = _DOWNGRADE[would_be]
+        title = f"{len(failed)} control-tampering action(s)" + _ATTEMPT_TITLE
+        desc = (
+            "Control-tampering calls were attempted but all failed or were denied "
+            "-- detection and trusted access were not actually changed: "
+            + ", ".join(sorted({h.name for h in failed})) + _ATTEMPT_DESC
+        )
     else:
-        sev = Severity.INFO
+        sev, title, desc = Severity.INFO, "No control tampering", (
+            "No CloudTrail/Organizations/MFA tampering in the window."
+        )
     ctx.bundle.add_finding(
-        "control_tampering", sev,
-        f"{len(hits)} control-tampering action(s)" if hits else "No control tampering",
-        "Detective controls or org-wide trusted access were tampered with: "
-        + ", ".join(sorted({h.name for h in hits}))
-        if hits else "No CloudTrail/Organizations/MFA tampering in the window.",
-        evidence=[{"events": [_ev(h) for h in hits]}],
+        "control_tampering", sev, title, desc,
+        evidence=[{"events": [_ev(h) for h in succeeded + failed]}],
     )
 
 
@@ -292,4 +423,7 @@ def _ev(ev: ParsedEvent) -> dict[str, Any]:
         "event_source": ev.event_source,
         "policy_arn": _policy_arn(ev),
         "error_code": ev.error_code,
+        "succeeded": signals.call_succeeded(ev),
+        "username": ev.username,
+        "identity_type": ev.identity_type,
     }
