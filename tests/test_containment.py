@@ -48,6 +48,22 @@ def test_instance_id_is_filled_from_evidence():
     assert "{instance_id}" not in cli
 
 
+def test_all_instance_ids_filled_for_a_multi_instance_finding():
+    finding = _finding(
+        "imds_posture", "high",
+        evidence=[{"instances": [
+            {"instance_id": "i-0aaa", "region": "us-east-1"},
+            {"instance_id": "i-0bbb", "region": "eu-west-1"},
+        ]}],
+    )
+    out = containment.recommend(_bundle("imds", [finding]))
+    clis = [a["cli"] for a in out["recommendations"][0]["actions"]]
+    # one CLI per instance, each carrying its own id and region
+    assert any("i-0aaa" in c and "us-east-1" in c for c in clis)
+    assert any("i-0bbb" in c and "eu-west-1" in c for c in clis)
+    assert "{instance_id}" not in " ".join(clis)
+
+
 def test_access_key_filled_from_subject():
     bundle = _bundle(
         "compromised_credential",

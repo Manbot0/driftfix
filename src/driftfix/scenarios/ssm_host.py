@@ -109,6 +109,30 @@ def _is_windows(platform_type: str | None) -> bool:
     return (platform_type or "").lower() == "windows"
 
 
+def _paginate(op, *, result_key: str, **kwargs) -> list[dict[str, Any]]:
+    """Page a bounded SSM list call, returning all rows up to ``MAX_PAGES`` pages.
+
+    ``op`` is the bound client method (e.g. ``ssm.list_commands``); ``result_key``
+    is the response field that holds the rows (``Entries`` / ``Commands``). Paging
+    follows ``NextToken`` and stops at ``MAX_PAGES`` so a noisy host cannot produce
+    an unbounded read. Both SSM list APIs accept ``MaxResults`` 1-50 and return a
+    ``NextToken`` (verified against the AWS API reference).
+    """
+    rows: list[dict[str, Any]] = []
+    token = None
+    pages = 0
+    while True:
+        if token:
+            kwargs["NextToken"] = token
+        resp = op(**kwargs)
+        rows.extend(resp.get(result_key, []) or [])
+        token = resp.get("NextToken")
+        pages += 1
+        if not token or pages >= MAX_PAGES:
+            break
+    return rows
+
+
 # --- steps -----------------------------------------------------------------
 
 
@@ -249,8 +273,10 @@ def read_inventory(ctx: IncidentContext) -> None:
                 {"InstanceId": iid, "TypeName": type_name, "region": region},
                 f"Read already-collected {type_name} inventory for {iid} (no execution).",
             )
-            resp = ssm.list_inventory_entries(InstanceId=iid, TypeName=type_name)
-            rows = resp.get("Entries", []) or []
+            rows = _paginate(
+                ssm.list_inventory_entries, result_key="Entries",
+                InstanceId=iid, TypeName=type_name, MaxResults=50,
+            )
             entry[key + "_count"] = len(rows)
             entry[key] = rows[:MAX_SAMPLE]
         collected.append(entry)
@@ -285,8 +311,8 @@ def recent_commands(ctx: IncidentContext) -> None:
             "ssm", "ListCommands", {"InstanceId": iid, "region": region},
             f"List SSM commands previously run on {iid} (surfaces prior Run Command use).",
         )
-        resp = ssm.list_commands(InstanceId=iid)
-        for cmd in resp.get("Commands", []) or []:
+        for cmd in _paginate(ssm.list_commands, result_key="Commands",
+                             InstanceId=iid, MaxResults=50):
             rows.append({
                 "instance_id": iid,
                 "region": region,

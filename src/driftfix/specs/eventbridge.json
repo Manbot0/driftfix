@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0",
+  "service": "eventbridge",
+  "event_source": "events.amazonaws.com",
+  "display_name": "Amazon EventBridge",
+  "description": "Event bus and rules engine. Abused for persistence (a rule that fires attacker code on account activity), for event exfiltration (an API destination that ships events to an external endpoint), for cross-account access to the bus, and for defense evasion by disabling or deleting rules that drive security automation.",
+  "scenarios": [
+    {
+      "id": "persistence_rule_backdoor",
+      "title": "Rule + target created (event-driven persistence)",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A rule plus a target turns ordinary account activity into a trigger for attacker-controlled code (Lambda, SNS, SQS, Step Functions). It is quiet, survives credential rotation, and re-establishes access on an event the attacker chooses.",
+      "hunt": {
+        "actions": ["PutRule", "PutTargets"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/eventbridge/latest/userguide/logging-using-cloudtrail.html"
+      ],
+      "containment": [
+        {
+          "action": "Remove the target, then delete the rule",
+          "why": "Cuts the trigger-to-code link the attacker wired up; removing targets first lets the rule be deleted cleanly.",
+          "cli": "aws events remove-targets --rule <RULE_NAME> --event-bus-name <BUS_NAME> --ids <TARGET_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Capture the rule pattern and target ARNs first for evidence; confirm the rule is not a legitimate automation before deleting."
+        }
+      ]
+    },
+    {
+      "id": "event_exfiltration_channel",
+      "title": "API destination / connection created (event exfiltration)",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "An EventBridge API destination delivers matched events to an arbitrary external HTTPS endpoint, and a connection stores the credentials for it. Together they form a standing channel that streams account events out of AWS.",
+      "hunt": {
+        "actions": ["CreateApiDestination", "CreateConnection"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the API destination and its connection",
+          "why": "Tears down the outbound channel and the stored credentials for it.",
+          "cli": "aws events delete-api-destination --name <API_DESTINATION_NAME> --region <REGION>",
+          "reversible": true,
+          "caution": "Record the invocation endpoint and connection ARN first; then delete the connection too and remove any rule targeting the destination."
+        }
+      ]
+    },
+    {
+      "id": "cross_account_bus_access",
+      "title": "Event bus permission granted to another principal",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "PutPermission opens the event bus to another account, organization, or principal to put or receive events -- a persistent cross-account foothold that is easy to overlook.",
+      "hunt": {
+        "actions": ["PutPermission"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revoke the added bus permission",
+          "why": "Removes the cross-account access the attacker granted on the bus.",
+          "cli": "aws events remove-permission --statement-id <STATEMENT_ID> --event-bus-name <BUS_NAME> --region <REGION>",
+          "reversible": true,
+          "caution": "Export the current bus policy first; confirm the principal is not a sanctioned integration."
+        }
+      ]
+    },
+    {
+      "id": "rule_tampering",
+      "title": "Rule disabled / deleted / targets removed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Disabling or deleting a rule, or stripping its targets, silently breaks the security automation it drives (alerting, auto-remediation) -- a defense-evasion move that leaves no obvious error.",
+      "hunt": {
+        "actions": ["DeleteRule", "DisableRule", "RemoveTargets"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable or re-create the affected rule and its targets",
+          "why": "Restores the detective/automation control that was switched off.",
+          "cli": "aws events enable-rule --name <RULE_NAME> --event-bus-name <BUS_NAME> --region <REGION>",
+          "reversible": true,
+          "caution": "For a deleted rule, re-create it from your IaC/known-good definition and re-attach its targets."
+        }
+      ]
+    }
+  ]
+}

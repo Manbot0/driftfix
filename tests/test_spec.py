@@ -118,6 +118,9 @@ def test_core_specs_use_known_event_sources():
         "rdsdata": "rdsdata.amazonaws.com",
         "agentcore": "bedrock-agentcore.amazonaws.com",
         "bedrockmantle": "bedrock-mantle.amazonaws.com",
+        "eventbridge": "events.amazonaws.com",
+        "cloudwatchlogs": "logs.amazonaws.com",
+        "securityhub": "securityhub.amazonaws.com",
     }
     for service, source in expected.items():
         assert spec.load_spec(service)["event_source"] == source

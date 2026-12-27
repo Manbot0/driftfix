@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "service": "cloudwatchlogs",
+  "event_source": "logs.amazonaws.com",
+  "display_name": "Amazon CloudWatch Logs",
+  "description": "Central log store for applications and many AWS services. Abused for anti-forensics (deleting log groups/streams), for shrinking the evidence window (removing or shortening retention), and for real-time log exfiltration via a subscription filter or destination pointed at an attacker-controlled sink.",
+  "scenarios": [
+    {
+      "id": "log_deletion",
+      "title": "Log group / stream deleted",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Deleting a log group or stream destroys the record of what happened -- classic anti-forensics after an intrusion. The data is not recoverable once gone.",
+      "hunt": {
+        "actions": ["DeleteLogGroup", "DeleteLogStream"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/logging_cw_api_calls_cwl.html"
+      ],
+      "containment": [
+        {
+          "action": "Preserve remaining logs and alert on further deletions",
+          "why": "Deleted log data cannot be restored; the priority is to stop further loss and capture what remains.",
+          "cli": "# Deletion is irreversible. Export surviving groups and add a deny on logs:DeleteLogGroup/DeleteLogStream for non-admin roles:\naws logs create-export-task --log-group-name <LOG_GROUP> --from <EPOCH_MS> --to <EPOCH_MS> --destination <S3_BUCKET> --region <REGION>",
+          "reversible": false,
+          "caution": "Treat as confirmed evidence tampering; pivot to CloudTrail to see who issued the delete and when."
+        }
+      ]
+    },
+    {
+      "id": "retention_or_forwarding_tampering",
+      "title": "Retention shortened/removed or a forwarding filter deleted",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Removing or shortening a retention policy quietly shrinks how far back logs survive, and deleting a subscription filter can cut off a security team's log forwarding -- both weaken detection without deleting anything outright.",
+      "hunt": {
+        "actions": ["DeleteRetentionPolicy", "PutRetentionPolicy", "DeleteSubscriptionFilter"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore the intended retention and re-create the forwarding filter",
+          "why": "Re-imposes the evidence window and the log pipeline the change weakened.",
+          "cli": "aws logs put-retention-policy --log-group-name <LOG_GROUP> --retention-in-days <DAYS> --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the intended retention from your standard; re-create any deleted subscription filter to its known-good destination."
+        }
+      ]
+    },
+    {
+      "id": "log_exfiltration",
+      "title": "Subscription filter / destination added (log exfiltration)",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A subscription filter streams matching log events in real time to a Kinesis stream, Lambda, or cross-account destination. Pointed at an attacker-controlled sink it is a live exfiltration channel for everything the log group receives.",
+      "hunt": {
+        "actions": ["PutSubscriptionFilter", "PutDestination"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unexpected subscription filter / destination",
+          "why": "Stops logs from being streamed to the attacker's sink.",
+          "cli": "aws logs delete-subscription-filter --log-group-name <LOG_GROUP> --filter-name <FILTER_NAME> --region <REGION>",
+          "reversible": true,
+          "caution": "Record the destination ARN first (it points at the attacker's infrastructure); then remove any cross-account destination and its access policy."
+        }
+      ]
+    }
+  ]
+}

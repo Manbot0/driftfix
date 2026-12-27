@@ -223,15 +223,31 @@ REGISTRY: dict[tuple[str, str], list[Action]] = {
 }
 
 
-def _instance_id_from(finding: dict[str, Any]) -> str | None:
+# Cap how many per-instance CLIs one finding expands to, so an account-wide
+# finding cannot produce an unbounded recommendation block.
+MAX_CONTAINMENT_HOSTS = 25
+
+
+def _instance_targets(finding: dict[str, Any]) -> list[tuple[str, str | None]]:
+    """Ordered, de-duplicated ``(instance_id, region)`` pairs a finding references.
+
+    A finding can list many instances (e.g. every host still allowing IMDSv1);
+    the containment CLI must be filled for each, not just the first.
+    """
+    seen: set[str] = set()
+    targets: list[tuple[str, str | None]] = []
     for block in finding.get("evidence", []):
         if not isinstance(block, dict):
             continue
         for key in ("instances", "calls"):
             for row in block.get(key, []) or []:
-                if row.get("instance_id"):
-                    return row["instance_id"]
-    return None
+                if not isinstance(row, dict):
+                    continue
+                iid = row.get("instance_id")
+                if iid and iid not in seen:
+                    seen.add(iid)
+                    targets.append((iid, row.get("region")))
+    return targets
 
 
 def _inline_actions(finding: dict[str, Any]) -> list[Action] | None:
@@ -274,18 +290,36 @@ def recommend(bundle: dict[str, Any]) -> dict[str, Any]:
         actions = _inline_actions(finding) or REGISTRY.get((scenario, step))
         if not actions:
             continue
-        ctx = dict(base_ctx)
-        iid = _instance_id_from(finding)
-        if iid:
-            ctx["instance_id"] = iid
-        recommendations.append(
-            {
-                "step": step,
-                "severity": severity,
-                "finding": finding.get("title", ""),
-                "actions": [a.rendered(ctx) for a in actions],
-            }
-        )
+        targets = _instance_targets(finding)
+        rendered_actions: list[dict[str, Any]] = []
+        truncated = False
+        for action in actions:
+            if "{instance_id}" in action.cli and targets:
+                # Fill every instance the finding named (each with its own
+                # region), not just the first, so no host is silently skipped.
+                if len(targets) > MAX_CONTAINMENT_HOSTS:
+                    truncated = True
+                for iid, region in targets[:MAX_CONTAINMENT_HOSTS]:
+                    ctx = dict(base_ctx)
+                    ctx["instance_id"] = iid
+                    if region:
+                        ctx["region"] = region
+                    rendered_actions.append(action.rendered(ctx))
+            else:
+                rendered_actions.append(action.rendered(base_ctx))
+        rec: dict[str, Any] = {
+            "step": step,
+            "severity": severity,
+            "finding": finding.get("title", ""),
+            "actions": rendered_actions,
+        }
+        if truncated:
+            rec["note"] = (
+                f"Finding lists more than {MAX_CONTAINMENT_HOSTS} instances; a CLI is "
+                f"shown for the first {MAX_CONTAINMENT_HOSTS}. Apply the same action to "
+                "the remaining instances listed in the finding's evidence."
+            )
+        recommendations.append(rec)
 
     return {
         "scenario": scenario,

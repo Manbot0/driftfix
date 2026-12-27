@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0",
+  "service": "securityhub",
+  "event_source": "securityhub.amazonaws.com",
+  "display_name": "AWS Security Hub",
+  "description": "Account- and org-wide security findings aggregator. A prime defense-evasion target: disabling the hub or its integrations, turning off standards, suppressing findings in bulk, or detaching member accounts all blind the security team to the very activity in progress.",
+  "scenarios": [
+    {
+      "id": "securityhub_disabled",
+      "title": "Security Hub or a findings integration disabled",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Disabling Security Hub, or disabling the import of findings from a product (GuardDuty, Inspector, etc.), stops new findings from being aggregated -- a direct move to go dark before or during an intrusion.",
+      "hunt": {
+        "actions": ["DisableSecurityHub", "DisableImportFindingsForProduct"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-ct.html"
+      ],
+      "containment": [
+        {
+          "action": "Re-enable Security Hub and its product integrations",
+          "why": "Restores the aggregation of security findings the attacker switched off.",
+          "cli": "aws securityhub enable-security-hub --region <REGION>",
+          "reversible": true,
+          "caution": "Re-enable in every affected Region; then re-enable each product integration that was disabled."
+        }
+      ]
+    },
+    {
+      "id": "standards_disabled",
+      "title": "Security standards disabled",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Disabling enabled standards (CIS, AWS Foundational, PCI, etc.) silently stops their controls from evaluating, shrinking detection coverage without disabling the hub itself.",
+      "hunt": {
+        "actions": ["BatchDisableStandards"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-enable the disabled standards",
+          "why": "Restores the control evaluations that were turned off.",
+          "cli": "aws securityhub batch-enable-standards --standards-subscription-requests StandardsArn=<STANDARD_ARN> --region <REGION>",
+          "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "findings_suppressed",
+      "title": "Findings updated in bulk (possible suppression)",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "BatchUpdateFindings can set findings to SUPPRESSED or workflow RESOLVED en masse -- a way to hide active findings from responders rather than remediate them.",
+      "hunt": {
+        "actions": ["BatchUpdateFindings"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and revert suppressed/resolved findings",
+          "why": "Restores visibility of findings an attacker may have hidden.",
+          "cli": "# Review recent BatchUpdateFindings in CloudTrail, then reset workflow status:\naws securityhub batch-update-findings --finding-identifiers Id=<FINDING_ID>,ProductArn=<PRODUCT_ARN> --workflow Status=NEW --region <REGION>",
+          "reversible": true,
+          "caution": "Correlate each change with who made it; a legitimate analyst may also suppress noise."
+        }
+      ]
+    },
+    {
+      "id": "member_tampering",
+      "title": "Member accounts disassociated or deleted",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Detaching or deleting member accounts from the Security Hub administrator removes org-wide visibility into those accounts -- blinding central monitoring for exactly the accounts an attacker operates in.",
+      "hunt": {
+        "actions": ["DisassociateMembers", "DeleteMembers"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-invite and re-associate the affected member accounts",
+          "why": "Restores central visibility over the accounts that were detached.",
+          "cli": "aws securityhub create-members --account-details AccountId=<ACCOUNT_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Then send/accept the invitation so the member re-associates with the administrator account."
+        }
+      ]
+    }
+  ]
+}

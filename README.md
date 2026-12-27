@@ -66,6 +66,57 @@ findings have steps). Every tool has an example under
 
 ---
 
+## 🤖 For MCP agents — how to leverage this server
+
+Hello! If you're an AI agent with these tools, here's how to use them well.
+
+**What this is.** A read-only AWS incident-response assistant. You pick a
+*scenario* (a whole investigation); the server runs a fixed, ordered set of
+read-only AWS calls and hands back a structured **evidence bundle** — findings
+with severities, a merged timeline, and an audit trail of every call it made and
+why. You reason over that bundle; you don't drive AWS call-by-call.
+
+**Two guarantees you can rely on and relay to the user:**
+- **Read-only.** Every tool only reads. A mutating call is refused at the
+  botocore layer before it leaves the machine, so it's safe to point at a live
+  account mid-incident. Nothing here changes AWS state.
+- **Plan-only for hosts.** `investigate_ec2_host` will *build* the exact SSM
+  `SendCommand` to collect host evidence, but it never runs it — `ssm:SendCommand`
+  is a mutating op the guard refuses. Treat the plan as something for the human
+  to review and run.
+
+**A sensible workflow:**
+1. **Orient first.** With no specific lead, start with `baseline_account` (what
+   exists and what deviates) or `assess_logging_coverage` (is the logging that
+   would reveal activity even on?). Coverage matters: a "quiet" result only means
+   something if the logs are there — read each finding's coverage note.
+2. **Go targeted.** Match the lead to a scenario:
+   - Leaked/suspect access key → `investigate_compromised_credential`
+   - "Is attacker persistence present?" → `detect_foothold`
+   - EC2/metadata or stolen instance-role creds → `investigate_imds_exposure`
+   - "Run the GuardDuty-style checks" → `detect_guardduty_signatures`
+   - "Can we look at the box?" (host compromise) → `investigate_ec2_host`
+   - A specific service (S3, IAM, KMS, EventBridge, CloudWatch Logs, …) →
+     `list_service_playbooks` then `run_service_playbook`
+3. **Explain coverage honestly.** Management-event scenarios are readable for the
+   last 90 days via CloudTrail event history even with no trail; data-event
+   scenarios need data-event logging and are reported blind otherwise. Don't
+   present a blind scenario's silence as all-clear.
+4. **Recommend, don't act.** Feed any bundle to `recommend_containment` for
+   advisory steps with exact CLI. These are for the **human** to review and run —
+   this server executes nothing. Surface them; don't imply they've been applied.
+
+**Reading a bundle:** sort findings by `severity` (`critical` → `info`), use
+`timeline` to reconstruct the sequence, and cite the `actions` audit trail when
+you explain what was checked. Scenarios are deterministic — same inputs, same
+findings — so you can re-run to confirm.
+
+**Scope & cost:** prefer a targeted scenario over `baseline_account` when you
+have a lead; pass `regions` or a shorter `lookback_days` to bound big sweeps
+(and watch for a truncation finding that says the sample was partial).
+
+---
+
 ## 🔍 Scenario tools
 
 ### 🪪 `investigate_compromised_credential`
