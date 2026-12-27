@@ -388,3 +388,8 @@ src/driftfix/
 policies/                # least-privilege IAM policy + docs
 tests/                   # hermetic, fake-client tests
 ```
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+Copyright 2026 The driftfix authors.
