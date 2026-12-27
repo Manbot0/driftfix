@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "service": "macie",
+  "event_source": "macie2.amazonaws.com",
+  "display_name": "Amazon Macie",
+  "description": "Sensitive-data discovery for S3. A defense-evasion target: disabling or pausing Macie, detaching member accounts, or cancelling a classification job all stop sensitive-data monitoring so bulk S3 exfiltration goes unseen.",
+  "scenarios": [
+    {
+      "id": "macie_disabled",
+      "title": "Macie disabled or paused",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Disabling Macie, or setting the session status to PAUSED via UpdateMacieSession, stops sensitive-data discovery -- a direct move to blind monitoring before or during S3 exfiltration.",
+      "hunt": {
+        "actions": ["DisableMacie", "UpdateMacieSession"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/macie/latest/user/macie-cloudtrail.html"
+      ],
+      "containment": [
+        {
+          "action": "Re-enable Macie / set the session back to ENABLED",
+          "why": "Restores sensitive-data discovery that was switched off.",
+          "cli": "aws macie2 update-macie-session --status ENABLED --region <REGION>",
+          "reversible": true,
+          "caution": "Re-enable in every affected Region; confirm who issued the change in CloudTrail."
+        }
+      ]
+    },
+    {
+      "id": "member_tampering",
+      "title": "Macie member account disassociated or deleted",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Detaching or deleting a member account removes it from the Macie administrator's view, blinding org-wide sensitive-data monitoring for exactly the accounts an attacker operates in.",
+      "hunt": {
+        "actions": ["DisassociateMember", "DeleteMember"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-associate the affected member account",
+          "why": "Restores central Macie visibility over the detached account.",
+          "cli": "aws macie2 create-member --account account-id=<ACCOUNT_ID>,email=<EMAIL> --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the detachment was not a sanctioned account offboarding before re-adding."
+        }
+      ]
+    },
+    {
+      "id": "classification_job_tampering",
+      "title": "Sensitive-data classification job altered",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Cancelling or pausing a classification job via UpdateClassificationJob stops an in-flight sensitive-data scan, a quieter way to suppress discovery than disabling Macie outright.",
+      "hunt": {
+        "actions": ["UpdateClassificationJob"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review the job status change and resume if cancelled unexpectedly",
+          "why": "Restores the sensitive-data scan the change interrupted.",
+          "cli": "aws macie2 update-classification-job --job-id <JOB_ID> --job-status RUNNING --region <REGION>",
+          "reversible": true,
+          "caution": "A CANCELLED job cannot be resumed and must be recreated; RUNNING<->USER_PAUSED can be toggled back."
+        }
+      ]
+    }
+  ]
+}

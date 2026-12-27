@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0",
+  "service": "codebuild",
+  "event_source": "codebuild.amazonaws.com",
+  "display_name": "AWS CodeBuild",
+  "description": "Managed build service. Abused for privilege escalation and code execution: a build project runs an attacker-controlled buildspec under its service role, so creating or modifying a project and starting a build is a route to run code with that role's permissions and reach its secrets. Imported source credentials are a further theft target.",
+  "scenarios": [
+    {
+      "id": "build_project_abuse",
+      "title": "Build project created or modified",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A CodeBuild project executes an arbitrary buildspec under its IAM service role. Creating a project, or repointing an existing one's source/buildspec/role, is a direct path to run attacker commands with that role's permissions (privilege escalation and credential theft).",
+      "hunt": {
+        "actions": ["CreateProject", "UpdateProject"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/codebuild/latest/userguide/cloudtrail.html"
+      ],
+      "containment": [
+        {
+          "action": "Review and revert or delete the project",
+          "why": "Stops the project from running attacker code under its service role on the next build.",
+          "cli": "aws codebuild delete-project --name <PROJECT_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Capture the project's source, buildspec, environment and serviceRole first for evidence; for a modified project, revert from IaC instead of deleting. Treat the service role as exposed."
+        }
+      ]
+    },
+    {
+      "id": "suspicious_build_execution",
+      "title": "Build started",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "StartBuild executes the project's buildspec. An unexpected build -- especially right after a project change -- can be the actual code-execution step, running under the build service role.",
+      "hunt": {
+        "actions": ["StartBuild"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the running build and rotate the build role's reachable secrets",
+          "why": "Halts in-progress execution; anything the buildspec could read must be treated as exposed.",
+          "cli": "aws codebuild stop-build --id <BUILD_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Preserve build logs (CloudWatch/S3) before they expire; correlate with the preceding CreateProject/UpdateProject."
+        }
+      ]
+    },
+    {
+      "id": "source_credential_import",
+      "title": "Source credentials imported",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "ImportSourceCredentials stores a GitHub/Bitbucket token for CodeBuild. An attacker can plant their own token (to pull malicious source) or this can mark theft/replacement of the account's source credentials.",
+      "hunt": {
+        "actions": ["ImportSourceCredentials"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the imported source credential",
+          "why": "Removes the attacker-controlled token wired into the build source.",
+          "cli": "aws codebuild delete-source-credentials --arn <CREDENTIAL_ARN> --region <REGION>",
+          "reversible": true,
+          "caution": "Rotate the real source-provider token as well; a legitimate one may have been overwritten."
+        }
+      ]
+    },
+    {
+      "id": "project_deleted",
+      "title": "Build project deleted",
+      "kind": "anomaly",
+      "severity": "low",
+      "rationale": "Deleting a project can be anti-forensics -- removing evidence of a malicious project after it has run.",
+      "hunt": {
+        "actions": ["DeleteProject"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Recover the project definition from CloudTrail / IaC and preserve build history",
+          "why": "The project config and its build logs are the evidence of what ran.",
+          "cli": "# Reconstruct from the CreateProject/UpdateProject request parameters in CloudTrail; build logs persist in CloudWatch/S3 independent of the project.",
+          "reversible": false,
+          "caution": "Deletion of the project does not delete its past build logs -- collect those before retention expires."
+        }
+      ]
+    }
+  ]
+}

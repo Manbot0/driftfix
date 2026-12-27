@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "service": "inspector2",
+  "event_source": "inspector2.amazonaws.com",
+  "display_name": "Amazon Inspector",
+  "description": "Continuous vulnerability scanning for EC2, ECR and Lambda (Amazon Inspector v2; CloudTrail eventSource inspector2.amazonaws.com -- Inspector Classic is the separate inspector.amazonaws.com). A defense-evasion target: disabling it, dropping its delegated administrator, weakening the organization auto-enable config, or detaching member accounts all stop vulnerabilities from being found.",
+  "scenarios": [
+    {
+      "id": "inspector_disabled",
+      "title": "Inspector disabled (account or delegated admin)",
+      "kind": "common",
+      "severity": "high",
+      "rationale": "Disabling Inspector for an account, or disabling the delegated administrator, stops vulnerability scanning -- a direct move to go dark so newly introduced weaknesses are not surfaced.",
+      "hunt": {
+        "actions": ["Disable", "DisableDelegatedAdminAccount"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/inspector/latest/user/logging-using-cloudtrail.html"
+      ],
+      "containment": [
+        {
+          "action": "Re-enable Inspector and its delegated administrator",
+          "why": "Restores vulnerability scanning that was switched off.",
+          "cli": "aws inspector2 enable --resource-types EC2 ECR LAMBDA --region <REGION>",
+          "reversible": true,
+          "caution": "Re-establish the delegated admin at the org level too; re-enable in every affected Region."
+        }
+      ]
+    },
+    {
+      "id": "org_scanning_weakened",
+      "title": "Organization scanning configuration changed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "UpdateOrganizationConfiguration can turn off auto-enablement so new or existing member accounts stop being scanned automatically -- a quiet, org-wide coverage gap.",
+      "hunt": {
+        "actions": ["UpdateOrganizationConfiguration"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore auto-enable for the organization",
+          "why": "Re-imposes automatic scanning coverage across member accounts.",
+          "cli": "aws inspector2 update-organization-configuration --auto-enable ec2=true,ecr=true,lambda=true --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the intended auto-enable set for your org before applying."
+        }
+      ]
+    },
+    {
+      "id": "member_detached",
+      "title": "Inspector member account disassociated",
+      "kind": "anomaly",
+      "severity": "high",
+      "rationale": "Disassociating a member account removes it from the Inspector administrator's view, blinding centralized vulnerability visibility for the accounts an attacker is working in.",
+      "hunt": {
+        "actions": ["DisassociateMember"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Re-associate the affected member account",
+          "why": "Restores central Inspector visibility over the detached account.",
+          "cli": "aws inspector2 associate-member --account-id <ACCOUNT_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the detachment was not a sanctioned offboarding before re-adding."
+        }
+      ]
+    }
+  ]
+}

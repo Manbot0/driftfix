@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "service": "codepipeline",
+  "event_source": "codepipeline.amazonaws.com",
+  "display_name": "AWS CodePipeline",
+  "description": "CI/CD orchestration. Abused by injecting or altering a stage/action so the pipeline runs attacker code or ships tampered artifacts under its service role, and by triggering executions of a tampered pipeline. Deleting a pipeline can disrupt delivery or remove evidence.",
+  "scenarios": [
+    {
+      "id": "pipeline_tampering",
+      "title": "Pipeline created or modified",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating a pipeline or editing its structure can insert a stage/action that runs attacker code (e.g. a CodeBuild action) or redirects artifacts, executing under the pipeline's service role -- a supply-chain foothold.",
+      "hunt": {
+        "actions": ["CreatePipeline", "UpdatePipeline"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/codepipeline/latest/userguide/monitoring-cloudtrail-logs.html"
+      ],
+      "containment": [
+        {
+          "action": "Review the pipeline structure and revert unexpected stages/actions",
+          "why": "Removes the injected step before the next execution runs it.",
+          "cli": "aws codepipeline get-pipeline --name <PIPELINE_NAME> --region <REGION>   # inspect, then revert from IaC",
+          "reversible": true,
+          "caution": "Capture the current definition first; treat the pipeline's service role and any artifact store as exposed."
+        }
+      ]
+    },
+    {
+      "id": "suspicious_execution",
+      "title": "Pipeline execution started",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "StartPipelineExecution runs the pipeline's actions. An unexpected trigger -- particularly just after a pipeline change -- can be the step that actually executes injected actions.",
+      "hunt": {
+        "actions": ["StartPipelineExecution"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Halt the pipeline by disabling stage transitions",
+          "why": "Stops a tampered pipeline from progressing while you investigate.",
+          "cli": "aws codepipeline disable-stage-transition --pipeline-name <PIPELINE_NAME> --stage-name <STAGE> --transition-type Inbound --reason \"IR hold\" --region <REGION>",
+          "reversible": true,
+          "caution": "Correlate with the preceding CreatePipeline/UpdatePipeline; preserve execution and action logs."
+        }
+      ]
+    },
+    {
+      "id": "pipeline_deleted",
+      "title": "Pipeline deleted",
+      "kind": "anomaly",
+      "severity": "low",
+      "rationale": "Deleting a pipeline disrupts delivery and can remove evidence of a tampered pipeline after it has run.",
+      "hunt": {
+        "actions": ["DeletePipeline"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Reconstruct the pipeline from IaC / CloudTrail and preserve execution history",
+          "why": "The pipeline definition and execution records are the evidence of what ran.",
+          "cli": "# Rebuild from the CreatePipeline/UpdatePipeline request parameters captured in CloudTrail.",
+          "reversible": false,
+          "caution": "Confirm the deletion was not a sanctioned teardown before treating it as tampering."
+        }
+      ]
+    }
+  ]
+}

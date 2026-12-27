@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "service": "transfer",
+  "event_source": "transfer.amazonaws.com",
+  "display_name": "AWS Transfer Family",
+  "description": "Managed SFTP/FTPS/FTP in front of S3 and EFS. Abused to stand up an exfiltration channel -- a server plus a user/access mapping pointed at a data store -- and for persistence by adding SSH public keys or repointing a user's home directory and role.",
+  "scenarios": [
+    {
+      "id": "exfil_server_or_user",
+      "title": "Transfer server / user / access created",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Creating a Transfer server, a user, or an access mapping provisions a file-transfer front door onto S3/EFS. An attacker can use it to pull data out of the account over SFTP in a way that looks like ordinary managed transfer.",
+      "hunt": {
+        "actions": ["CreateServer", "CreateUser", "CreateAccess"],
+        "mode": "any"
+      },
+      "references": [
+        "https://docs.aws.amazon.com/transfer/latest/userguide/cloudtrail-logging.html"
+      ],
+      "containment": [
+        {
+          "action": "Delete the unexpected server / user / access mapping",
+          "why": "Tears down the transfer channel the attacker provisioned onto the data store.",
+          "cli": "aws transfer delete-user --server-id <SERVER_ID> --user-name <USER_NAME> --region <REGION>",
+          "reversible": false,
+          "caution": "Record the user's HomeDirectory and Role first (they reveal the targeted bucket/prefix); stop the server if it is wholly attacker-created."
+        }
+      ]
+    },
+    {
+      "id": "ssh_key_persistence",
+      "title": "SSH public key added to a Transfer user",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Importing an SSH public key onto a Transfer user grants persistent key-based access to the transfer endpoint -- a quiet foothold that survives password changes.",
+      "hunt": {
+        "actions": ["ImportSshPublicKey"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the attacker's SSH public key from the user",
+          "why": "Revokes the persistent key-based access that was added.",
+          "cli": "aws transfer delete-ssh-public-key --server-id <SERVER_ID> --user-name <USER_NAME> --ssh-public-key-id <KEY_ID> --region <REGION>",
+          "reversible": true,
+          "caution": "Record the key fingerprint first; confirm it is not a legitimate user's rotated key."
+        }
+      ]
+    },
+    {
+      "id": "server_or_user_tampering",
+      "title": "Transfer server or user modified",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Updating a server or user can widen access or redirect data -- e.g. changing a user's HomeDirectory or Role to reach a different bucket, or changing a server's identity provider / endpoint settings.",
+      "hunt": {
+        "actions": ["UpdateServer", "UpdateUser"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and revert the server/user change",
+          "why": "Restores the intended access scope the change may have widened.",
+          "cli": "aws transfer describe-user --server-id <SERVER_ID> --user-name <USER_NAME> --region <REGION>   # inspect, then revert Role/HomeDirectory",
+          "reversible": true,
+          "caution": "Compare the new Role/HomeDirectory against the known-good config before reverting."
+        }
+      ]
+    }
+  ]
+}
