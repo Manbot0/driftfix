@@ -3,7 +3,7 @@
   "service": "glue",
   "event_source": "glue.amazonaws.com",
   "display_name": "AWS Glue",
-  "description": "Managed ETL. Attackers run code under the Glue service role via jobs or dev endpoints (credential theft, mining, data movement), or read connection objects that carry data-store credentials.",
+  "description": "Managed ETL and the Data Catalog. Attackers run code under the Glue service role via jobs, dev endpoints or interactive sessions (credential theft, mining, data movement), read connection objects that carry data-store credentials, or target the Data Catalog itself -- a resource-policy backdoor for cross-account access, table/crawler tampering to poison or widen what queries read, and weakened catalog encryption.",
   "scenarios": [
     {
       "id": "job_backdoor",
@@ -61,6 +61,86 @@
           "why": "Any connection read must have its stored credentials treated as exposed.",
           "cli": "# Rotate the data-store credentials referenced by the connection; review the caller",
           "reversible": false
+        }
+      ]
+    },
+    {
+      "id": "interactive_session_execution",
+      "title": "Interactive session created / statement run",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A Glue interactive session runs statements under the Glue service role -- the same role-passing path as a job, but without a persisted job to inspect afterwards. CreateSession followed by RunStatement is live code execution with that role's permissions, so look for it wherever CreateJob/StartJobRun would concern you.",
+      "hunt": {
+        "actions": ["CreateSession", "RunStatement"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Stop the interactive session and review the role it ran under",
+          "why": "Halts statement execution under the Glue role; the session leaves no job script behind, so capture it now.",
+          "cli": "aws glue delete-session --id <SESSION_ID> --region <REGION>",
+          "reversible": false,
+          "caution": "Record the session's Role and the statements run before deleting; treat the role as exposed."
+        }
+      ]
+    },
+    {
+      "id": "catalog_resource_policy_backdoor",
+      "title": "Data Catalog resource policy set / removed",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "A Data Catalog resource policy can grant another account or principal access to catalog metadata -- the database, table and connection definitions that map where data lives -- a quiet cross-account persistence channel. Deleting the policy instead strips an access guardrail. There is one catalog policy per Region.",
+      "hunt": {
+        "actions": ["PutResourcePolicy", "DeleteResourcePolicy"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Review and revert the catalog resource policy",
+          "why": "Removes cross-account access the attacker granted, or restores a guardrail they deleted.",
+          "cli": "aws glue get-resource-policy --region <REGION>   # capture, then put-resource-policy to known-good or delete-resource-policy",
+          "reversible": true,
+          "caution": "Export the current policy first; it is per-Region, so confirm scope before changing it."
+        }
+      ]
+    },
+    {
+      "id": "catalog_tampering",
+      "title": "Catalog table or crawler altered",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "Editing a table definition, or creating and running a crawler over wide S3 prefixes, changes what Athena and jobs read from the catalog -- repointing a table at attacker-planted data (poisoning) or exposing data the catalog did not previously map. A crawler also runs under an IAM role that reads those prefixes.",
+      "hunt": {
+        "actions": ["UpdateTable", "CreateCrawler", "StartCrawler"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Revert the table definition / stop the crawler and review its role",
+          "why": "Restores the catalog's known-good mapping and stops the crawler reading wide prefixes.",
+          "cli": "aws glue stop-crawler --name <CRAWLER> --region <REGION>   # then review the crawler Role and revert the UpdateTable",
+          "reversible": true,
+          "caution": "Compare the table's StorageDescriptor location against known-good before reverting."
+        }
+      ]
+    },
+    {
+      "id": "catalog_encryption_weakened",
+      "title": "Data Catalog encryption settings changed",
+      "kind": "anomaly",
+      "severity": "medium",
+      "rationale": "PutDataCatalogEncryptionSettings governs catalog encryption and connection-password encryption. Weakening it makes stored connection passwords and catalog metadata easier to read, lowering the bar for later credential theft.",
+      "hunt": {
+        "actions": ["PutDataCatalogEncryptionSettings"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Restore catalog and connection-password encryption",
+          "why": "Re-imposes encryption on stored catalog metadata and connection passwords.",
+          "cli": "aws glue put-data-catalog-encryption-settings --data-catalog-encryption-settings EncryptionAtRest={CatalogEncryptionMode=SSE-KMS},ConnectionPasswordEncryption={ReturnConnectionPasswordEncrypted=true} --region <REGION>",
+          "reversible": true,
+          "caution": "Confirm the intended KMS key for your catalog before applying."
         }
       ]
     }

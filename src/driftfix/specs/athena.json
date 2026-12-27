@@ -3,7 +3,7 @@
   "service": "athena",
   "event_source": "athena.amazonaws.com",
   "display_name": "Amazon Athena",
-  "description": "Serverless query over S3 data lakes. Attackers run queries to read large amounts of data (results land in S3), or retarget a workgroup's output location to a bucket they control.",
+  "description": "Serverless query over S3 data lakes. Attackers run queries to read large amounts of data (results land in S3), retarget a workgroup's output location to a bucket they control, register a Lambda-backed federated catalog for code execution, or stage SQL in named queries whose text CloudTrail does not record.",
   "scenarios": [
     {
       "id": "query_exfiltration",
@@ -40,6 +40,46 @@
           "why": "Points results back to a controlled bucket and re-enables enforcement.",
           "cli": "aws athena update-work-group --work-group <WORKGROUP> --configuration-updates ResultConfigurationUpdates={OutputLocation=s3://<KNOWN_GOOD_BUCKET>/},EnforceWorkGroupConfiguration=true --region <REGION>",
           "reversible": true
+        }
+      ]
+    },
+    {
+      "id": "federated_catalog_connector",
+      "title": "Federated data catalog registered",
+      "kind": "hypothetical",
+      "severity": "high",
+      "rationale": "Registering a data catalog of type LAMBDA wires Athena to a connector function in the account. An attacker who registers one -- or points it at a function they control -- gets code execution under that Lambda's role and can reach data sources the connector sees, beyond the S3 lake.",
+      "hunt": {
+        "actions": ["CreateDataCatalog"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Delete the unexpected data catalog and review the connector Lambda",
+          "why": "Removes the Athena-to-Lambda link the attacker registered.",
+          "cli": "aws athena delete-data-catalog --name <CATALOG_NAME> --region <REGION>",
+          "reversible": true,
+          "caution": "Record the catalog's Lambda ARN first; inspect that function's code and role for tampering."
+        }
+      ]
+    },
+    {
+      "id": "saved_query_backdoor",
+      "title": "Named (saved) query created",
+      "kind": "hypothetical",
+      "severity": "medium",
+      "rationale": "CreateNamedQuery stores SQL for later reuse, and CloudTrail omits the query text from the record -- so the stored intent is invisible in the trail. It can stage exfiltration SQL to run quietly later, or obscure what a shared workgroup actually executes.",
+      "hunt": {
+        "actions": ["CreateNamedQuery"],
+        "mode": "any"
+      },
+      "containment": [
+        {
+          "action": "Retrieve and review the saved query; delete if malicious",
+          "why": "Surfaces the hidden SQL text CloudTrail did not record and removes a staged query.",
+          "cli": "aws athena get-named-query --named-query-id <QUERY_ID> --region <REGION>   # review the SQL, then delete-named-query if malicious",
+          "reversible": true,
+          "caution": "The SQL text is not in CloudTrail; get-named-query is how you recover the intent."
         }
       ]
     }
