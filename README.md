@@ -13,6 +13,10 @@ The agent picks a **scenario**, not a sequence of API calls. Each scenario is a
 deterministic playbook of ordered, read-only steps — so every investigation is
 reproducible, cheap on the model, and safe to point at a live account.
 
+<p align="center">
+  <img src="docs/pipeline.svg" alt="A nested tree: the agent at the root branches into its scenario options and picks one; the chosen scenario expands into its fixed read-only steps (CloudTrail LookupEvents, Describe/Get/List, merge timeline), which converge into an evidence bundle and then severity-ranked findings. The agent chooses the branch; the tree underneath is fixed, read-only and logged." width="820">
+</p>
+
 > **Status:** early (0.1.0). The tests use fake AWS clients; they do not show
 > that the detections have been validated against live CloudTrail logs. Read
 > [Limits](#%EF%B8%8F-limits-read-before-trusting-a-quiet-result) before relying
