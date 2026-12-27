@@ -50,15 +50,36 @@ TERMINAL_STATUSES: frozenset[str] = frozenset(
     {"Success", "Cancelled", "TimedOut", "Failed"}
 )
 
+# Error codes from GetCommandInvocation that mean "not available yet" rather than
+# a real failure -- only these are retried. Run Command is eventually consistent,
+# so the invocation can be briefly unqueryable right after SendCommand. Any other
+# error (AccessDenied, ValidationException, ...) is reported, not retried.
+TRANSIENT_POLL_ERROR_CODES: frozenset[str] = frozenset(
+    {"InvocationDoesNotExist"}
+)
+
 # Bounded poll: GetCommandInvocation every POLL_DELAY_SECONDS up to MAX_POLLS
-# times (default ceiling ~= the 600s SendCommand TimeoutSeconds). Run Command is
-# eventually consistent, so the first poll can report the invocation as not yet
-# present; that is treated as "still running".
+# times (per-host ceiling ~= the 600s SendCommand TimeoutSeconds).
 POLL_DELAY_SECONDS = 5.0
 MAX_POLLS = 120
 
-# Indirection so tests can run the poll loop without real sleeps.
+# Whole-run safety ceilings so a synchronous tool call cannot block unbounded:
+# collect at most this many hosts per call, and stop the run after this many
+# seconds of wall-clock (remaining hosts are reported as not collected).
+EXECUTOR_MAX_HOSTS = 10
+MAX_TOTAL_RUNTIME_SECONDS = 900.0
+
+# Indirection so tests can drive timing without real sleeps / clocks.
 _sleep = time.sleep
+_now = time.monotonic
+
+
+def _is_transient_poll_error(exc: Exception) -> bool:
+    """True if a GetCommandInvocation error just means 'not available yet'."""
+    response = getattr(exc, "response", None)
+    if not isinstance(response, dict):
+        return False
+    return response.get("Error", {}).get("Code") in TRANSIENT_POLL_ERROR_CODES
 
 
 def _collection_for(host: dict[str, Any]) -> tuple[str, list[str]]:
@@ -70,33 +91,48 @@ def _collection_for(host: dict[str, Any]) -> tuple[str, list[str]]:
 
 
 def _await_result(
-    ctx: IncidentContext, ssm: Any, command_id: str, iid: str, region: str
+    ctx: IncidentContext, ssm: Any, command_id: str, iid: str, region: str, deadline: float
 ) -> dict[str, Any]:
-    """Poll GetCommandInvocation until the invocation reaches a terminal status."""
+    """Poll GetCommandInvocation until terminal, a hard error, or the deadline.
+
+    The poll is recorded once (not per attempt, which would bloat the audit trail
+    with identical entries). Only a transient "not available yet" error is retried;
+    any other error stops the poll and is surfaced. ``deadline`` is a wall-clock
+    ceiling (``_now()`` units) that bounds the total wait.
+    """
+    ctx.record_call(
+        "ssm", "GetCommandInvocation",
+        {"CommandId": command_id, "InstanceId": iid, "region": region},
+        f"Poll the host-collection result for {iid} until terminal (read-only).",
+    )
     status = "Pending"
     invocation: dict[str, Any] = {}
     last_error: str | None = None
+    polls = 0
     for attempt in range(MAX_POLLS):
-        ctx.record_call(
-            "ssm", "GetCommandInvocation",
-            {"CommandId": command_id, "InstanceId": iid, "region": region},
-            f"Retrieve the host-collection result for {iid} (read-only).",
-        )
+        if _now() >= deadline:
+            last_error = last_error or "stopped: run time budget reached before a terminal status"
+            break
+        polls += 1
         try:
             invocation = ssm.get_command_invocation(
                 CommandId=command_id, InstanceId=iid
             )
         except Exception as exc:  # noqa: BLE001
-            # Eventual consistency: the invocation may not be queryable for a
-            # moment after SendCommand. Treat as "still running" and retry.
             last_error = f"{type(exc).__name__}: {exc}"
-            invocation = {}
-            status = "Pending"
+            if _is_transient_poll_error(exc):
+                # Eventual consistency only: the invocation is not queryable yet.
+                invocation = {}
+                status = "Pending"
+            else:
+                # A real error (permissions, validation, ...). Do not retry.
+                status = "QueryFailed"
+                break
         else:
             status = invocation.get("Status", "Pending")
             if status in TERMINAL_STATUSES:
                 break
-        if attempt < MAX_POLLS - 1:
+        if attempt < MAX_POLLS - 1 and _now() < deadline:
             _sleep(POLL_DELAY_SECONDS)
 
     return {
@@ -108,6 +144,7 @@ def _await_result(
         "stdout": invocation.get("StandardOutputContent", ""),
         "stderr": invocation.get("StandardErrorContent", ""),
         "status_details": invocation.get("StatusDetails"),
+        "poll_count": polls,
         "poll_error": last_error,
     }
 
@@ -128,43 +165,68 @@ def execute_collection(ctx: IncidentContext) -> None:
         )
         return
 
+    hosts = reachable[:EXECUTOR_MAX_HOSTS]
+    deadline = _now() + MAX_TOTAL_RUNTIME_SECONDS
     results: list[dict[str, Any]] = []
     succeeded = 0
-    for host in reachable[: ssm_host.MAX_PLAN_HOSTS]:
+    skipped: list[str] = []
+
+    for idx, host in enumerate(hosts):
         iid = host["instance_id"]
         region = host["region"]
-        document, commands = _collection_for(host)
-        request = {
-            "InstanceIds": [iid],
-            "DocumentName": document,
-            "Comment": EXECUTOR_COMMENT,
-            "Parameters": {"commands": commands},
-            "TimeoutSeconds": 600,
-        }
 
-        ssm = ctx.client("ssm", region=region)
-        ctx.record_call(
-            "ssm", "SendCommand",
-            {"InstanceIds": [iid], "DocumentName": document, "region": region,
-             "command_count": len(commands), "comment": EXECUTOR_COMMENT},
-            f"Execute the fixed read-only host-collection command set on {iid}.",
-        )
-        # The single, deliberate mutation the family permits -- scoped to this call.
-        with permit_execution("SendCommand"):
-            resp = ssm.send_command(**request)
-        command_id = (resp.get("Command") or {}).get("CommandId") or ""
+        # Whole-run time budget: stop before sending to further hosts.
+        if _now() >= deadline:
+            skipped = [h["instance_id"] for h in hosts[idx:]]
+            break
 
-        ctx.bundle.add_timeline(
-            str(host.get("last_ping") or ""),
-            f"SendCommand issued to {iid}",
-            detail=f"{document} ({len(commands)} read-only commands), command {command_id}",
-        )
+        # Isolate each host: one host's send/poll failure must not abort the rest.
+        try:
+            document, commands = _collection_for(host)
+            request = {
+                "InstanceIds": [iid],
+                "DocumentName": document,
+                "Comment": EXECUTOR_COMMENT,
+                "Parameters": {"commands": commands},
+                "TimeoutSeconds": 600,
+            }
+            ssm = ctx.client("ssm", region=region)
+            ctx.record_call(
+                "ssm", "SendCommand",
+                {"InstanceIds": [iid], "DocumentName": document, "region": region,
+                 "command_count": len(commands), "comment": EXECUTOR_COMMENT},
+                f"Execute the fixed read-only host-collection command set on {iid}.",
+            )
+            # The single, deliberate mutation the family permits -- scoped to this call.
+            with permit_execution("SendCommand"):
+                resp = ssm.send_command(**request)
+            command_id = (resp.get("Command") or {}).get("CommandId") or ""
 
-        outcome = _await_result(ctx, ssm, command_id, iid, region)
-        outcome["document"] = document
+            ctx.bundle.add_timeline(
+                str(host.get("last_ping") or ""),
+                f"SendCommand issued to {iid}",
+                detail=f"{document} ({len(commands)} read-only commands), command {command_id}",
+            )
+
+            outcome = _await_result(ctx, ssm, command_id, iid, region, deadline)
+            outcome["document"] = document
+        except Exception as exc:  # noqa: BLE001 - one host's failure is per-host
+            results.append({"instance_id": iid, "command_id": None,
+                            "status": "Error", "response_code": None})
+            ctx.bundle.add_finding(
+                "execute_collection", Severity.MEDIUM,
+                f"Host collection on {iid} failed to run",
+                f"Issuing or retrieving the collection for {iid} errored "
+                f"({type(exc).__name__}: {exc}). Other hosts are unaffected; "
+                "re-check reachability and the executor's IAM permissions.",
+                evidence=[{"instance_id": iid, "error": f"{type(exc).__name__}: {exc}"}],
+            )
+            continue
+
         results.append(outcome)
-
-        ok = outcome["status"] == "Success" and (outcome["response_code"] in (0, None))
+        # A clean success is an explicit zero exit; anything else (including an
+        # absent response code) is reported as incomplete, not silently passed.
+        ok = outcome["status"] == "Success" and outcome["response_code"] == 0
         if ok:
             succeeded += 1
         ctx.bundle.add_finding(
@@ -178,16 +240,28 @@ def execute_collection(ctx: IncidentContext) -> None:
              "volume or route Run Command output to S3/CloudWatch for a full capture."
              if ok else
              f"Collection on {iid} did not complete cleanly (status "
-             f"{outcome['status']}, response code {outcome['response_code']}). "
-             "The agent may have gone offline or the command timed out; re-check "
-             "reachability and consider out-of-band collection."),
+             f"{outcome['status']}, response code {outcome['response_code']!r}). "
+             "The agent may have gone offline, the command timed out, or the result "
+             "could not be read; re-check reachability and consider out-of-band "
+             "collection."),
             evidence=[outcome],
+        )
+
+    if skipped:
+        ctx.bundle.add_finding(
+            "execute_collection", Severity.MEDIUM,
+            f"{len(skipped)} instance(s) not collected: run time budget reached",
+            "The executor stopped after its overall time budget to avoid an "
+            "unbounded synchronous call. Re-run collect_ec2_host for the remaining "
+            "instance(s).",
+            evidence=[{"not_collected": skipped}],
         )
 
     ctx.bundle.add_finding(
         "execute_collection",
-        Severity.INFO if succeeded == len(results) else Severity.MEDIUM,
-        f"Executed host collection on {len(results)} instance(s); {succeeded} succeeded",
+        Severity.INFO if (succeeded == len(results) and not skipped) else Severity.MEDIUM,
+        f"Executed host collection on {len(results)} instance(s); {succeeded} succeeded"
+        + (f"; {len(skipped)} skipped (time budget)" if skipped else ""),
         "Ran the fixed, read-only SSM collection on the reachable target(s). This "
         "is the only path in driftfix that executes on a host, and it runs only "
         "these predefined read-only commands -- never caller-supplied input. Every "

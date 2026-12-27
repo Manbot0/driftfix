@@ -29,17 +29,30 @@ def _info(iid, ping="Online", platform="Linux", region="us-east-1"):
     }
 
 
+class FakeClientError(Exception):
+    """Stands in for botocore ClientError: carries a response.Error.Code."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.response = {"Error": {"Code": code}}
+
+
 class FakeSTS:
     def get_caller_identity(self):
         return {"Account": ACCOUNT, "Arn": f"arn:aws:iam::{ACCOUNT}:user/ir", "UserId": "AIDA"}
 
 
 class FakeSSM:
-    def __init__(self, infos, status="Success", response_code=0, stdout="ok-output"):
+    def __init__(self, infos, status="Success", response_code=0, stdout="ok-output",
+                 get_side_effects=None, send_error=None):
         self._infos = infos
         self._status = status
         self._response_code = response_code
         self._stdout = stdout
+        # Per-call behaviour for get_command_invocation: an Exception is raised,
+        # anything else is ignored and the normal result returned.
+        self._side = list(get_side_effects or [])
+        self._send_error = send_error
         self.sends = []          # recorded SendCommand kwargs
         self.invocations = []    # recorded GetCommandInvocation (CommandId, InstanceId)
 
@@ -51,11 +64,17 @@ class FakeSSM:
         assert "SendCommand" in _EXECUTION_GRANT.get(), (
             "SendCommand was issued outside a permit_execution grant"
         )
+        if self._send_error is not None:
+            raise self._send_error
         self.sends.append(kwargs)
         return {"Command": {"CommandId": f"cmd-{len(self.sends)}"}}
 
     def get_command_invocation(self, CommandId, InstanceId, **kwargs):
         self.invocations.append((CommandId, InstanceId))
+        if self._side:
+            item = self._side.pop(0)
+            if isinstance(item, Exception):
+                raise item
         return {
             "Status": self._status,
             "ResponseCode": self._response_code,
@@ -173,6 +192,69 @@ def test_failed_invocation_is_medium():
     bundle = _run(ssm, ["i-aaa"])
     assert ssm.sends  # it did send
     assert _step(bundle, "execute_collection", "medium")
+
+
+# --- robustness of the poll / collection loop ------------------------------
+
+
+def test_transient_invocation_error_is_retried_then_succeeds():
+    # First poll: invocation not available yet (eventual consistency) -> retry.
+    ssm = FakeSSM([_info("i-aaa")],
+                  get_side_effects=[FakeClientError("InvocationDoesNotExist")])
+    bundle = _run(ssm, ["i-aaa"])
+    assert ssm.invocations and len(ssm.invocations) == 2   # retried once, then ok
+    assert [f for f in _step(bundle, "execute_collection", "info")
+            if "Success" in f["title"]]
+
+
+def test_permanent_poll_error_is_not_retried():
+    # AccessDenied is a real error, not eventual consistency: poll once and stop.
+    ssm = FakeSSM([_info("i-aaa")],
+                  get_side_effects=[FakeClientError("AccessDeniedException")] * 5)
+    bundle = _run(ssm, ["i-aaa"])
+    assert len(ssm.invocations) == 1                       # did NOT retry 120x
+    done = _step(bundle, "execute_collection", "medium")
+    assert any("i-aaa" in f["title"] for f in done)
+
+
+def test_one_host_send_failure_does_not_abort_the_others():
+    # send_command raises; the step must record a per-host error and not propagate.
+    ssm = FakeSSM([_info("i-aaa")], send_error=FakeClientError("InvalidInstanceId"))
+    bundle = _run(ssm, ["i-aaa"])
+    assert ssm.sends == []                                 # the send raised
+    assert _EXECUTION_GRANT.get() == frozenset()           # grant still released
+    assert any("failed to run" in f["title"] for f in _step(bundle, "execute_collection", "medium"))
+
+
+def test_time_budget_skips_remaining_hosts(monkeypatch):
+    # Force the clock past the deadline before the first send.
+    ticks = iter([0.0] + [ssm_executor.MAX_TOTAL_RUNTIME_SECONDS + 1.0] * 50)
+    monkeypatch.setattr(ssm_executor, "_now", lambda: next(ticks))
+    ssm = FakeSSM([_info("i-aaa"), _info("i-bbb")])
+    bundle = _run(ssm, ["i-aaa", "i-bbb"])
+    assert ssm.sends == []                                 # budget hit before sending
+    assert any("not collected" in f["title"] for f in _step(bundle, "execute_collection", "medium"))
+
+
+def test_success_requires_zero_response_code():
+    # Status Success but a missing/non-zero response code is NOT a clean success.
+    ssm = FakeSSM([_info("i-aaa")], status="Success", response_code=None)
+    bundle = _run(ssm, ["i-aaa"])
+    assert not _step(bundle, "execute_collection", "info") or \
+        all("incomplete" not in f["title"] for f in _step(bundle, "execute_collection", "info"))
+    assert [f for f in _step(bundle, "execute_collection", "medium")
+            if "i-aaa" in f["title"] and "incomplete" in f["title"]]
+
+
+def test_poll_is_recorded_once_per_host_not_per_attempt():
+    # One GetCommandInvocation audit entry per host, even if it polled several times.
+    ssm = FakeSSM([_info("i-aaa")],
+                  get_side_effects=[FakeClientError("InvocationDoesNotExist")] * 3)
+    bundle = _run(ssm, ["i-aaa"])
+    gets = [a for a in bundle["actions"]
+            if (a["service"], a["operation"]) == ("ssm", "GetCommandInvocation")]
+    assert len(gets) == 1
+    assert len(ssm.invocations) == 4   # 3 transient + 1 success: polled, but logged once
 
 
 # --- shape -----------------------------------------------------------------
