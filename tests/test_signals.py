@@ -2,7 +2,7 @@
 
 import pytest
 
-from deadreckon import signals
+from driftfix import signals
 
 
 @pytest.mark.parametrize("name", [

@@ -2,7 +2,7 @@
 
 import pytest
 
-from deadreckon.readonly_guard import (
+from driftfix.readonly_guard import (
     ReadOnlyViolation,
     _before_call,
     is_read_only,

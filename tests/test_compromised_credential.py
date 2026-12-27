@@ -7,8 +7,8 @@ network, credentials, or boto3 dependency.
 import json
 from datetime import datetime, timezone
 
-from deadreckon.evidence import Severity
-from deadreckon.scenarios import compromised_credential as cc
+from driftfix.evidence import Severity
+from driftfix.scenarios import compromised_credential as cc
 
 KEY = "AKIAEXAMPLE1234567"
 USER = "deploy-bot"

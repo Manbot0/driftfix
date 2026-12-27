@@ -37,7 +37,7 @@ So `ssm_host` stops at the plan. Turning the plan into an actual collection is a
 
 This is the design to review before any code is written. It mirrors the one other
 fenced exception in the family (the opt-in Athena bootstrap in
-`deadreckon-extended`): off by default, loudly gated, and narrow.
+`driftfix-extended`): off by default, loudly gated, and narrow.
 
 - **Separate module, separate guard.** Never weaken `readonly_guard.py`. An
   executor would use its own session whose guard permits exactly one extra

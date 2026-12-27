@@ -7,8 +7,8 @@ CloudTrail clients and hand-built CloudTrail events. No AWS, no network.
 import json
 from datetime import datetime
 
-from deadreckon import containment
-from deadreckon.scenarios import guardduty_signatures as gd
+from driftfix import containment
+from driftfix.scenarios import guardduty_signatures as gd
 
 ACCOUNT = "123456789012"
 TS = "2026-12-20T10:00:00+00:00"

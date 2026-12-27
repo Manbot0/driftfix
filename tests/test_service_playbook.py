@@ -3,10 +3,10 @@
 import json
 from datetime import datetime
 
-from deadreckon import containment
-from deadreckon.evidence import EvidenceBundle, Severity
-from deadreckon.runner import IncidentContext
-from deadreckon.scenarios import service_playbook
+from driftfix import containment
+from driftfix.evidence import EvidenceBundle, Severity
+from driftfix.runner import IncidentContext
+from driftfix.scenarios import service_playbook
 
 ACCOUNT = "123456789012"
 

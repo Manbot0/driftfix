@@ -3,7 +3,7 @@
 import json
 from datetime import datetime
 
-from deadreckon.scenarios import imds
+from driftfix.scenarios import imds
 
 ACCOUNT = "123456789012"
 

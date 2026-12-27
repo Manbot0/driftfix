@@ -3,7 +3,7 @@
 import json
 from datetime import datetime, timezone
 
-from deadreckon.scenarios import foothold
+from driftfix.scenarios import foothold
 
 ACCOUNT = "123456789012"
 

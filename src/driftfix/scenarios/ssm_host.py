@@ -339,7 +339,7 @@ def collection_plan(ctx: IncidentContext) -> None:
         send_command_request = {
             "InstanceIds": [iid],
             "DocumentName": document,
-            "Comment": "deadreckon host evidence collection (read-only commands)",
+            "Comment": "driftfix host evidence collection (read-only commands)",
             "Parameters": {"commands": commands},
             "TimeoutSeconds": 600,
         }
@@ -355,7 +355,7 @@ def collection_plan(ctx: IncidentContext) -> None:
             "cli_preview": (
                 f"aws ssm send-command --region {host['region']} "
                 f"--instance-ids {iid} --document-name {document} "
-                "--comment 'deadreckon host evidence collection (read-only commands)' "
+                "--comment 'driftfix host evidence collection (read-only commands)' "
                 "--parameters commands=<the commands listed above>"
             ),
         })
@@ -363,7 +363,7 @@ def collection_plan(ctx: IncidentContext) -> None:
     ctx.bundle.add_finding(
         "collection_plan", Severity.INFO,
         f"Host-collection plan ready for {len(plans)} instance(s) (NOT executed)",
-        "This is a PLAN, not an action. deadreckon is read-only and does NOT run "
+        "This is a PLAN, not an action. driftfix is read-only and does NOT run "
         "commands on hosts: ssm:SendCommand is a mutating operation the read-only "
         "guard refuses. Below is the exact SendCommand a responder would issue to "
         "collect host-side evidence with read-only commands. Review it, then run it "

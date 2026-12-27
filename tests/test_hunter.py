@@ -6,8 +6,8 @@ Hermetic: fake STS/IAM/CloudTrail clients, no network or credentials.
 import json
 from datetime import datetime, timezone
 
-from deadreckon.evidence import Severity
-from deadreckon.scenarios import hunter
+from driftfix.evidence import Severity
+from driftfix.scenarios import hunter
 
 ACCOUNT = "123456789012"
 

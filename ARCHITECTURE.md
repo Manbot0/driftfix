@@ -8,9 +8,9 @@ The family:
 
 | Repo | Role | Status |
 |---|---|---|
-| **`deadreckon`** | CloudTrail management-event engine (playbooks + coverage + containment) | live (this repo) |
-| **`deadreckon-extended`** | Extended coverage — the logs you must *enable*: CloudTrail data events + CloudWatch Logs, queryable via Athena, CloudWatch Logs Insights, or local files | planned |
-| **`deadreckon-detection`** | Behavioural & stateful detection — GuardDuty-style and beyond (impossible travel, new-ASN sign-in, credential anomalies); thresholds/baselines allowed, still no ML | planned |
+| **`driftfix`** | CloudTrail management-event engine (playbooks + coverage + containment) | live (this repo) |
+| **`driftfix-extended`** | Extended coverage — the logs you must *enable*: CloudTrail data events + CloudWatch Logs, queryable via Athena, CloudWatch Logs Insights, or local files | planned |
+| **`driftfix-detection`** | Behavioural & stateful detection — GuardDuty-style and beyond (impossible travel, new-ASN sign-in, credential anomalies); thresholds/baselines allowed, still no ML | planned |
 
 ## Principles (unchanged across every layer)
 
@@ -46,7 +46,7 @@ widest-possible IAM policy on every call.
                  ┌──────────────────────── │ ───────────────────────┐
                  ▼                          ▼                         ▼
    ┌───────────────────────┐  ┌───────────────────────┐  ┌────────────────────────┐
-   │  deadreckon (this repo)│  │  deadreckon-extended    │  │  deadreckon-detection  │
+   │  driftfix (this repo)│  │  driftfix-extended    │  │  driftfix-detection  │
    │  CloudTrail MANAGEMENT  │  │  (planned)              │  │  (planned)              │
    │  events via LookupEvents│  │  logs you must ENABLE   │  │  behavioural detection │
    ├───────────────────────┤  ├───────────────────────┤  ├────────────────────────┤
@@ -60,7 +60,7 @@ widest-possible IAM policy on every call.
    └───────────────────────┘  └───────────────────────┘  └────────────────────────┘
 ```
 
-### 1. `deadreckon` — CloudTrail management-event engine (this repo, live)
+### 1. `driftfix` — CloudTrail management-event engine (this repo, live)
 
 - **Collection:** CloudTrail `LookupEvents` (90-day, multi-region sweep).
 - **Hard limit:** `LookupEvents` returns **management events only**. Data events
@@ -70,9 +70,9 @@ widest-possible IAM policy on every call.
   logging-coverage discovery step, and the advisory containment operator.
 - **Coverage honesty:** data-plane scenarios are catalogued here (`log_source:
   data`) with full containment, but coverage reports them as *needs data-event
-  backend* — they are owned at runtime by `deadreckon-extended`.
+  backend* — they are owned at runtime by `driftfix-extended`.
 
-### 2. `deadreckon-extended` — the logs you must enable (planned, separate repo)
+### 2. `driftfix-extended` — the logs you must enable (planned, separate repo)
 
 The home for everything `LookupEvents` structurally cannot see — the sources that
 only exist once you *turn them on*, which is exactly why a dedicated engine earns
@@ -101,7 +101,7 @@ API), a different IAM surface (Athena/Glue/S3 read, CloudWatch Logs read, or non
 at all in local mode), and a different cost model (data events and log scanning
 are billed).
 
-### 3. `deadreckon-detection` — behavioural & stateful detection, GuardDuty & beyond (planned, separate repo)
+### 3. `driftfix-detection` — behavioural & stateful detection, GuardDuty & beyond (planned, separate repo)
 
 Behavioural & stateful anomaly detection over sign-in / credential-use
 activity — what GuardDuty does and more — without GuardDuty enabled and without ML:
@@ -123,8 +123,8 @@ One small agent is the "single thing that hooks it all together" for the user:
    containment set.
 4. **Correlate.** Links findings that share an actor / principal / resource
    across servers into a single incident (e.g. a management-event IAM change from
-   `deadreckon` + a data-event S3 read from `deadreckon-extended` + an
-   impossible-travel sign-in from `deadreckon-detection` = one story).
+   `driftfix` + a data-event S3 read from `driftfix-extended` + an
+   impossible-travel sign-in from `driftfix-detection` = one story).
 5. **Export.** Emits a JSON / Markdown incident timeline for handoff.
 
 The orchestrator stays *thin*: no detection logic of its own, so the per-engine
@@ -142,7 +142,7 @@ boundaries and determinism are preserved.
 - **Export format.** A stable JSON timeline plus a readable Markdown report, so an
   incident can be handed to a human or another tool.
 - **Per-scenario data-resource type (optional, backward-compatible).** When
-  `deadreckon-extended` exists, an optional scenario field naming the exact data-event
+  `driftfix-extended` exists, an optional scenario field naming the exact data-event
   resource type (e.g. `AWS::BedrockAgentCore::Gateway`) lets coverage and the
   query-backend target precisely. Added as an optional field so the v1.0 spec
   schema stays intact.

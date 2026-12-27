@@ -25,7 +25,7 @@ from .scenarios import (
     ssm_host,
 )
 
-mcp = MCPServer("deadreckon")
+mcp = MCPServer("driftfix")
 
 
 @mcp.tool()

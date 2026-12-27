@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from deadreckon import spec
+from driftfix import spec
 
 
 def test_all_shipped_specs_validate():

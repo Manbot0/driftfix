@@ -1,6 +1,6 @@
 """Tests for logging-coverage discovery and covered/blind derivation. Hermetic."""
 
-from deadreckon import coverage, spec
+from driftfix import coverage, spec
 
 ACCOUNT = "123456789012"
 

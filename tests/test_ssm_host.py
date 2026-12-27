@@ -5,8 +5,8 @@ inventory and prior command history, and the plan-only collection step -- plus
 the invariant that matters most: the server NEVER issues ssm:SendCommand.
 """
 
-from deadreckon.readonly_guard import is_read_only
-from deadreckon.scenarios import ssm_host
+from driftfix.readonly_guard import is_read_only
+from driftfix.scenarios import ssm_host
 
 ACCOUNT = "123456789012"
 
