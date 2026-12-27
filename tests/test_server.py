@@ -7,6 +7,9 @@ no AWS client is ever created.
 """
 
 import asyncio
+import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -104,3 +107,14 @@ def test_list_service_playbooks_covers_every_spec():
 
 def test_recommend_containment_tool_handles_an_empty_bundle():
     assert server.recommend_containment({})["recommendation_count"] == 0
+
+
+def test_readme_has_a_valid_usage_example_for_every_tool():
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    examples = dict(re.findall(r"^#### `(\w+)`\n.*?```json\n(.*?)```", readme, re.M | re.S))
+    assert set(examples) == TOOLS
+    schemas = {t.name: t.input_schema for t in asyncio.run(server.mcp.list_tools())}
+    for name, block in examples.items():
+        arguments = json.loads(block)
+        assert set(arguments) <= set(schemas[name].get("properties", {})), name
+        assert set(schemas[name].get("required", [])) <= set(arguments), name

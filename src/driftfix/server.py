@@ -37,15 +37,15 @@ def investigate_compromised_credential(
 ) -> dict[str, Any]:
     """Investigate a suspected-compromised IAM access key (read-only).
 
-    Runs a fixed playbook: identify the owning principal, pull every CloudTrail
-    event attributed to the key, analyse source IPs, and check for persistence,
+    Runs a fixed playbook: identify the owning principal, pull the CloudTrail
+    management events attributed to the key (one region, bounded sample), analyse source IPs, and check for persistence,
     privilege escalation, and lateral movement.
 
     Args:
         access_key_id: The suspect access key ID (e.g. "AKIA...").
         lookback_days: How far back to search CloudTrail (max 90 days).
         region: AWS region for the CloudTrail/IAM clients. Defaults to the
-            session's configured region.
+            session's configured region. IAM events are recorded in us-east-1.
         profile: Optional named AWS profile to use for credentials.
 
     Returns:
@@ -359,8 +359,8 @@ def assess_logging_coverage(
     event selectors (management vs data events, read/write type, multi-region),
     and AWS Config recorder status -- then derives, per service scenario, whether
     it is covered (its events would be logged) or blind (required logging off).
-    Use this before trusting a quiet investigation: a blind scenario can hide
-    activity. Makes only Describe/Get/List calls.
+    Labels reflect trail configuration; LookupEvents, which the playbooks read,
+    returns 90 days of management events even without a trail. Makes only Describe/Get/List calls.
 
     Args:
         region: Home region for global calls / region enumeration (default us-east-1).

@@ -26,7 +26,7 @@ change that breaks one will not be merged. In short, across the family:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e .
+pip install -e ".[dev]"
 pytest            # hermetic: no AWS credentials, no network
 ```
 

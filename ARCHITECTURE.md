@@ -20,8 +20,8 @@ The family:
   API call. The same events always produce the same findings — hard set/prefix
   matching, no scoring or thresholds.
 - **Behavioural, IOC-independent.** Detections key on families of API actions /
-  behaviours that are stable over time, never on IPs, user agents, or other
-  transient indicators.
+  behaviours that are stable over time, not on feeds of known-bad IPs or other
+  transient indicators (a few checks also read source IP or user agent).
 - **Transparent.** Every call is recorded (service, operation, params, purpose)
   before it is issued, and surfaces in the evidence bundle's audit trail.
 - **Honest about coverage.** A quiet result is only meaningful if the relevant
@@ -66,7 +66,8 @@ widest-possible IAM policy on every call.
 - **Hard limit:** `LookupEvents` returns **management events only**. Data events
   are never returned by it, enabled or not.
 - **Contents:** the spec-driven per-service playbook library, the hand-built
-  scenario tools (compromised credential, foothold, IMDS, account baseline), the
+  scenario tools (compromised credential, foothold, IMDS, account baseline,
+  GuardDuty-equivalent signatures, SSM host reach), the
   logging-coverage discovery step, and the advisory containment operator.
 - **Coverage honesty:** data-plane scenarios are catalogued here (`log_source:
   data`) with full containment, but coverage reports them as *needs data-event

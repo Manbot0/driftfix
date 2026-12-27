@@ -6,12 +6,17 @@
 ![AWS: read-only](https://img.shields.io/badge/AWS-read--only-brightgreen)
 ![Playbooks: deterministic](https://img.shields.io/badge/playbooks-deterministic-blue)
 ![Detection: behavioural](https://img.shields.io/badge/detection-behavioural-orange)
-![Tests: 131 passing](https://img.shields.io/badge/tests-131%20passing-success)
+![Tests: hermetic](https://img.shields.io/badge/tests-hermetic-success)
 ![Protocol: MCP](https://img.shields.io/badge/protocol-MCP-6E56CF)
 
 The agent picks a **scenario**, not a sequence of API calls. Each scenario is a
 deterministic playbook of ordered, read-only steps — so every investigation is
 reproducible, cheap on the model, and safe to point at a live account.
+
+> **Status:** early (0.1.0). The tests use fake AWS clients; they do not show
+> that the detections have been validated against live CloudTrail logs. Read
+> [Limits](#%EF%B8%8F-limits-read-before-trusting-a-quiet-result) before relying
+> on a quiet result.
 
 ---
 
@@ -21,15 +26,17 @@ reproducible, cheap on the model, and safe to point at a live account.
   (`readonly_guard.py`) that refuses any operation whose name is not a read-only
   verb (Describe / Get / List / Lookup / …). Enforcement sits at the botocore
   layer, so it covers paginators and waiters too and fires *before* any request
-  leaves the machine. Mutating an account is **impossible by construction**.
+  leaves the machine. Pair it with the read-only IAM policy in
+  [`policies/`](policies/README.md), which enforces the same thing on the AWS side.
 - 🎯 **Deterministic over free-form.** The model chooses a scenario; the API-call
   sequence is fixed in code. Less token burn, fewer wrong turns, reproducible
   evidence.
 - 🧾 **Transparent.** Every run returns an audit trail of each AWS call made, its
   parameters, and *why* — alongside findings and a merged timeline.
 - 🧬 **Behavioural, not IOC-driven.** Detections match on families of AWS API
-  actions, which stay stable across campaigns — never on IP addresses or user
-  agents, which come and go.
+  actions, which stay stable across campaigns, and there is no IOC feed of
+  known-bad addresses. A few checks do also read the source IP or user agent
+  (off-instance credential use, pentest-distro and Lambda user agents).
 - 🔑 **Flexible auth.** Standard boto3 credential chain: static keys, a named
   profile, environment variables, or an assumed role.
 
@@ -52,7 +59,10 @@ reproducible, cheap on the model, and safe to point at a live account.
 
 The first six are **hand-built scenarios** (bespoke, multi-step logic). The
 service playbooks are a **spec-driven library** (one data file per service).
-`recommend_containment` works on the output of any of them.
+`recommend_containment` works on their evidence bundles (see
+[its section](#%EF%B8%8F-containment-operator--recommend_containment) for which
+findings have steps). Every tool has an example under
+[Tool usage examples](#-tool-usage-examples).
 
 ---
 
@@ -64,7 +74,8 @@ Given a suspected-leaked access key, walks the canonical leaked-credential
 attack chain:
 
 1. **identify_principal** — whose key is it, last used when/where?
-2. **collect_activity** — every CloudTrail event attributed to the key.
+2. **collect_activity** — CloudTrail management events attributed to the key,
+   **in one region only** (see [Limits](#%EF%B8%8F-limits-read-before-trusting-a-quiet-result)).
 3. **source_analysis** — distinct source IPs / user agents (fan-out signal).
 4. **persistence_check** — new users / keys / login profiles created.
 5. **privilege_escalation** — policy attachments and permission grants.
@@ -134,11 +145,10 @@ surface abused by recent AI/agentic campaigns. Multi-region, deterministic
 
 ### 🛰️ `detect_guardduty_signatures`
 
-Reproduces the Amazon GuardDuty finding types whose signal is an **exact field
-match in CloudTrail management events** — the "bucket A" signatures the family's
-coverage map assigns to this engine. No ML, no baselines, no IOC feed (those
-live in the sibling engines); every rule is a hard condition over fields
-CloudTrail already records. Multi-region, deterministic.
+Reproduces a set of Amazon GuardDuty finding types whose signal is a field match
+in CloudTrail management events. Some are approximations (marked below). No ML,
+no baselines, no IOC feed; every rule is a hard condition over fields CloudTrail
+already records. Multi-region, deterministic. It does not replace GuardDuty.
 
 | Step | GuardDuty finding type(s) reproduced |
 |---|---|
@@ -193,14 +203,14 @@ executed** — the exact command to collect host evidence. Read-only, determinis
 > runs a command. `ssm:SendCommand` is a mutating operation the read-only guard
 > refuses outright, so execution cannot happen through the server — the plan is
 > data for a human to review and run. The design for an explicit, opt-in executor
-> (fenced like the Athena bootstrap, never weakening the guard) is written up in
+> (separately fenced, never weakening the guard) is written up in
 > [`docs/ssm-host-response.md`](docs/ssm-host-response.md) and intentionally unbuilt.
 
 ---
 
 ## 📚 Service-playbook library
 
-A growing, **spec-driven** library: one JSON file per AWS service in
+A **spec-driven** library: one JSON file per AWS service in
 [`src/driftfix/specs/`](src/driftfix/specs/), describing the behavioural
 scenarios to hunt, the API-action family that defines each, and the containment
 steps. The engine (`run_service_playbook`) is generic — it collects CloudTrail
@@ -215,10 +225,11 @@ Each scenario is one of three kinds:
 
 Fired findings carry their containment **inline**, so piping the result straight
 into `recommend_containment` yields remediation guidance. Scenarios marked
-`log_source: data` (e.g. S3 object-level reads) need data-event logging enabled;
-the engine says so when nothing matches, rather than implying all-clear.
+`log_source: data` (e.g. S3 object-level reads) describe data events, which this
+engine cannot read (see below); it says so when nothing matches, rather than
+implying all-clear.
 
-**Covered today** (more to come):
+**Services with a playbook:**
 
 | Service | Scenarios |
 |---|---|
@@ -236,7 +247,7 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `dynamodb` | table export/backup exfiltration · recovery tampering |
 | `cloudtrail` | trail stopped/deleted · trail config narrowed |
 | `guardduty` | detector disabled · finding suppression / IP trust-listing |
-| `sns` | external subscription exfiltration · topic-policy opening |
+| `sns` | external subscription exfiltration · topic-policy opening · *publish abuse (data)* |
 | `sqs` | queue-policy opening · queue purge/delete |
 | `eks` | cluster-access backdoor · control-plane tampering · compute spin-up |
 | `ecs` | malicious task run · service tampering |
@@ -261,18 +272,17 @@ the engine says so when nothing matches, rather than implying all-clear.
 | `connect` | toll fraud (outbound/number claim) · rogue agent/profile |
 | `pcs` | HPC cluster / node-group abuse (cryptomining) |
 | `rekognition` | face-collection abuse · stream-processor surveillance |
-| `sns` | external-endpoint subscription · topic-policy opening · *publish abuse (data)* |
 | `rdsdata` | *SQL via the Aurora Data API (data)* |
 | `agentcore` | agent-runtime/gateway backdoor (PassRole code exec) · *invocation abuse (data)* |
 | `bedrockmantle` | *LLMjacking via the Mantle endpoint (data; missed by `bedrock.amazonaws.com` detections)* |
 
 > **Where this is heading:** [`ARCHITECTURE.md`](ARCHITECTURE.md) lays out the
-> target design — a three-server family behind one thin orchestrator that
+> target design (only `driftfix` exists today) — a three-server family behind one thin orchestrator that
 > correlates their findings into a single incident timeline:
 > **`driftfix`** (this CloudTrail management-event engine) ·
-> **`driftfix-extended`** (the logs you must enable — data events + CloudWatch,
+> **`driftfix-extended`** (planned: the logs you must enable — data events + CloudWatch,
 > via Athena / CloudWatch Logs Insights / local files) ·
-> **`driftfix-detection`** (behavioural & stateful detection, GuardDuty & beyond).
+> **`driftfix-detection`** (planned: behavioural & stateful detection, GuardDuty & beyond).
 
 **Adding a service** is just data: drop `<service>.json` in the specs directory
 following [`SCHEMA.md`](src/driftfix/specs/SCHEMA.md). It's validated on load,
@@ -296,6 +306,13 @@ per scenario, whether it is **covered** or **blind**:
   (`AWS::S3::Object`, …). Data events are off by default, so these are blind
   unless explicitly turned on.
 
+> **The management-event labels are conservative for this engine.** AWS
+> documents that CloudTrail [event history](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html),
+> which `LookupEvents` reads, holds the last 90 days of management events whether
+> or not any trail exists. So "BLIND: no trail is logging management events" (and
+> the write-only / single-region caveats) describes your *trail* logging and
+> long-term retention, not what these playbooks can read for the last 90 days.
+
 `run_service_playbook` runs this first (unless `check_coverage=false`) and labels
 findings accordingly, so a BLIND scenario with no hits is never mistaken for
 all-clear. The derivation is deterministic given the discovered posture.
@@ -312,10 +329,10 @@ all-clear. The derivation is deterministic given the discovered posture.
 
 ## 🛡️ Containment operator — `recommend_containment`
 
-Turns the evidence bundle from **any** tool above into recommended containment
-steps — **advisory only**. It makes no AWS calls and executes nothing; the
-server never mutates an account. For each non-info finding it emits an ordered
-set of actions, each with:
+Turns a scenario's evidence bundle into recommended containment steps —
+**advisory only**. It makes no AWS calls and executes nothing; the server never
+mutates an account. For each non-info finding **that has mapped actions** it
+emits an ordered set of actions, each with:
 
 - the exact **AWS CLI** a responder would run,
 - whether the action is **reversible**, and
@@ -326,6 +343,35 @@ effective option (e.g. deactivate a key rather than delete it) and preserve
 evidence. Known identifiers (access key, instance, account) are filled into the
 CLI; unknown ones are left as explicit `<PLACEHOLDER>`s.
 
+Not every finding has actions. `investigate_ec2_host`, `assess_logging_coverage`
+and some analytic findings (for example source-IP, endpoint and denied-call
+profiles) produce no containment steps, so an empty result does not mean nothing
+needs doing. When a finding lists several instances, only the first instance ID
+is filled into the CLI.
+
+---
+
+## ⚠️ Limits (read before trusting a quiet result)
+
+- **Management events only.** Data events are never read.
+- **Bounded collection, newest first.** Each region's `LookupEvents` query stops
+  at about 1,000 events (20 pages of 50). The multi-region tools also share a cap
+  of 2,000 events: once it is reached, **remaining regions are not queried at
+  all**, and that can include `us-east-1`, where global IAM events are recorded.
+  On a busy account the requested `lookback_days` may not be reached. The result
+  does not currently flag truncation. Narrow with `regions` and check the audit
+  trail (`actions`) for which regions were queried.
+- **Single-region tools.** `investigate_compromised_credential` queries one
+  region: `region` if given, otherwise your configured default. IAM events are
+  recorded in `us-east-1`, so pass `region="us-east-1"` to catch new users, keys
+  and policy grants, and run again for other regions. `detect_foothold` also
+  queries one region (default `us-east-1`).
+- **90 days** is the most `LookupEvents` can return.
+- **SSM results are partial on large hosts.** Inventory and command history read
+  the first page only, for at most 50 hosts; collection plans cover at most 25.
+- **Check `errors`.** A step that fails (for example on a missing permission) is
+  recorded there and the run continues.
+
 ---
 
 ## 🔑 AWS permissions
@@ -334,6 +380,8 @@ Attach the least-privilege policy in [`policies/`](policies/README.md). Every
 permission is read-only and documented per scenario.
 
 ## 📦 Install
+
+Requires Python 3.10 or newer. From a clone of this repository:
 
 ```bash
 pip install -e .
@@ -357,6 +405,86 @@ The server speaks MCP over stdio. Example client config:
   }
 }
 ```
+
+---
+
+## 💬 Tool usage examples
+
+Each block is the `arguments` object of an MCP tool call. All values are
+placeholders. Other optional arguments: `profile` on every tool that calls
+AWS; `region`, `regions` and `lookback_days` where the tool accepts them.
+
+#### `investigate_compromised_credential`
+
+```json
+{ "access_key_id": "AKIAIOSFODNN7EXAMPLE", "lookback_days": 30, "region": "us-east-1" }
+```
+
+#### `baseline_account`
+
+```json
+{ "lookback_days": 7, "regions": ["us-east-1", "eu-west-1"] }
+```
+
+#### `detect_foothold`
+
+```json
+{ "lookback_days": 30 }
+```
+
+#### `investigate_imds_exposure`
+
+```json
+{ "regions": ["us-east-1"] }
+```
+
+#### `detect_guardduty_signatures`
+
+```json
+{ "lookback_days": 14, "compute_roles": ["my-ecs-task-role"] }
+```
+
+#### `investigate_ec2_host`
+
+```json
+{ "instance_ids": ["i-0123456789abcdef0"], "regions": ["us-east-1"] }
+```
+
+#### `list_service_playbooks`
+
+```json
+{}
+```
+
+#### `run_service_playbook`
+
+```json
+{ "service": "iam", "lookback_days": 14, "regions": ["us-east-1"] }
+```
+
+#### `assess_logging_coverage`
+
+```json
+{ "region": "us-east-1" }
+```
+
+#### `recommend_containment`
+
+Pass the whole bundle another tool returned as `evidence`. A trimmed one:
+
+```json
+{
+  "evidence": {
+    "scenario": "compromised_credential",
+    "subject": { "access_key_id": "AKIAIOSFODNN7EXAMPLE", "username": "example-user" },
+    "findings": [
+      { "step": "persistence_check", "severity": "high", "title": "example", "evidence": [] }
+    ]
+  }
+}
+```
+
+---
 
 ## 🧪 Development
 
@@ -386,6 +514,7 @@ src/driftfix/
 ├── scenarios/           # hand-built scenarios + the generic playbook runner
 └── specs/               # per-service playbook data (+ SCHEMA.md)
 policies/                # least-privilege IAM policy + docs
+docs/                    # design notes (the unbuilt SSM executor)
 tests/                   # hermetic, fake-client tests
 ```
 
