@@ -1,4 +1,4 @@
-# Host response via SSM: the read-only reach, and the executor we have NOT built
+# Host response via SSM: the read-only reach, and the opt-in executor
 
 ## Why this exists
 
@@ -31,40 +31,53 @@ one of the most consequential actions in AWS (it is, after all, exactly what the
 `ssm.json` playbook hunts for as an **attack** technique).
 
 So `ssm_host` stops at the plan. Turning the plan into an actual collection is an
-**opt-in decision for the operator**, not something this server does on its own.
+**opt-in decision for the operator** — now available as the `collect_ec2_host`
+tool (module `ssm_executor`), built to the design below.
 
-## If we build an executor (design — NOT implemented)
+## The executor (`collect_ec2_host`) — built
 
-This is the design to review before any code is written. It follows the family's
-rule for any opt-in exception: off by default, loudly gated, and narrow.
+It follows the family's rule for any opt-in exception: off by default, loudly
+gated, and narrow. As shipped:
 
-- **Separate module, separate guard.** Never weaken `readonly_guard.py`. An
-  executor would use its own session whose guard permits exactly one extra
-  operation — `ssm:SendCommand` — and nothing else, plus the read-only
-  `GetCommandInvocation` to retrieve results. A write-guarded allowlist of one.
+- **One guard, one scoped grant — never weakened.** `readonly_guard.py` is
+  unchanged in posture. `ssm:SendCommand` is refused everywhere, *except* inside
+  the `permit_execution("SendCommand")` context the executor opens around the
+  single send call. `EXECUTABLE_OPERATIONS` is a closed allowlist (`{"SendCommand"}`)
+  checked when a grant is opened, so a grant can never widen it. The read-only
+  `GetCommandInvocation` used to fetch results needs no grant (it is a `Get`).
 - **Fixed documents, fixed commands.** Only `AWS-RunShellScript` /
   `AWS-RunPowerShellScript`, and only the **read-only** collection command sets
   defined in `ssm_host.py` (`LINUX_COLLECTION` / `WINDOWS_COLLECTION`). No
   caller-supplied commands, ever — that would be an arbitrary-RCE tool.
-- **Explicit confirmation.** `confirm=True` required, per invocation, naming the
-  exact instance IDs. No account-wide default; no implicit "all managed".
-- **Evidence-preserving by default.** Prefer directing output to a defined S3
-  bucket / CloudWatch log group over the API response; recommend an EBS snapshot
-  for anything that must be preserved forensically before touching the host.
-- **Fully audited.** Every `SendCommand` recorded via `ctx.record_call(...)` with
-  the instance, document, and command set, like every other call.
-- **Additional IAM (only if enabled):** `ssm:SendCommand` (scoped by resource/tag
-  where possible) and `ssm:GetCommandInvocation`. These stay OUT of
-  `readonly-iam-policy.json`; they would live in a separate, clearly-labelled
-  policy that an operator attaches only when they want the executor.
+- **Explicit and bounded.** `confirm=True` is required, and `instance_ids` must be
+  given explicitly — there is no account-wide default and no implicit "all managed".
+  Only Online SSM-managed targets are collected; anything out of reach is reported
+  and skipped (the executor reuses `ssm_host`'s read-only reachability step).
+- **Executes on call.** With the preconditions met, the tool issues the
+  `SendCommand` immediately, then polls `GetCommandInvocation` to a terminal status
+  and returns the collected output. It does not stage a second confirmation.
+- **Fully audited.** Every `SendCommand` and `GetCommandInvocation` is recorded via
+  `ctx.record_call(...)` with the instance, document, and command count, before it
+  is issued — like every read in the family.
+- **Separate IAM.** `ssm:SendCommand` and `ssm:GetCommandInvocation` stay OUT of
+  `readonly-iam-policy.json`; they live in
+  [`executor-ssm-collect-policy.json`](../policies/executor-ssm-collect-policy.json),
+  which an operator attaches only when they want host collection.
 
-### Open questions for the operator
+### Handling collected evidence
 
-- Do you want an executor at all, or is plan-only (responder runs the CLI) enough?
-- Resource scoping: restrict `SendCommand` to tagged instances (e.g.
-  `ir:collect=allowed`) so it can never target the whole fleet?
-- Output: S3 bucket + KMS key for collected artifacts (which can contain
-  `authorized_keys`, `/etc/passwd`, logs — treat as sensitive)?
+`GetCommandInvocation` returns only the **first 24,000 characters** of stdout, so
+the API response is a triage view, not a forensic capture. Collected content
+(accounts, `/etc/passwd`, SSH `authorized_keys`, logs) is **sensitive**: it is
+returned in the evidence bundle and should be handled accordingly. For a full or
+preservable capture, direct Run Command output to an S3 bucket / CloudWatch log
+group, or snapshot the EBS volume before touching the host.
 
-Until those are answered and the design is approved, the executor is intentionally
-absent. The plan is the product.
+### Optional hardening the operator may add
+
+- **Resource scoping.** The shipped policy uses `Resource: "*"`. To ensure the
+  executor can never target the whole fleet, scope `ssm:SendCommand` to tagged
+  instances (e.g. `ir:collect=allowed`) in your copy of the executor policy.
+- **Output to S3 + KMS.** Add `OutputS3BucketName` / `CloudWatchOutputConfig` to
+  the send (and the matching IAM) if you want artifacts captured outside the API
+  response under a key you control.

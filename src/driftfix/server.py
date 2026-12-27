@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 
 from . import containment, coverage, spec
 from .aws_client import GuardedSession
+from . import ssm_executor
 from .scenarios import (
     compromised_credential,
     foothold,
@@ -250,8 +251,9 @@ def investigate_ec2_host(
 
     Strictly read-only: it makes only Describe/List SSM calls and NEVER runs a
     command. `ssm:SendCommand` is refused by the read-only guard; the plan is data
-    for a human to review and run (see docs/ssm-host-response.md for the opt-in
-    executor design).
+    for a human to review and run. To actually execute the fixed read-only
+    collection, use the separate, opt-in `collect_ec2_host` tool (see
+    docs/ssm-host-response.md).
 
     Args:
         instance_ids: The EC2 instance IDs to investigate (e.g. ["i-0abc..."]).
@@ -267,6 +269,72 @@ def investigate_ec2_host(
     effective_region = region or "us-east-1"
     session = GuardedSession(region=effective_region, profile=profile)
     bundle = ssm_host.run(session, instance_ids, effective_region, regions)
+    return bundle.to_dict()
+
+
+@mcp.tool()
+def collect_ec2_host(
+    instance_ids: list[str],
+    confirm: bool = False,
+    region: str | None = None,
+    regions: list[str] | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """EXECUTE the fixed read-only host collection on EC2 instance(s) via SSM.
+
+    This is the ONE tool in driftfix that is not read-only against AWS: it issues
+    a real `ssm:SendCommand`. It is safe-by-construction nonetheless -- it runs
+    ONLY the predefined, read-only collection command set (processes, network,
+    accounts, SSH authorized_keys, cron/scheduled tasks, services, recent files,
+    logs), never caller-supplied commands, and it changes nothing on the host. Use
+    it after `investigate_ec2_host` has confirmed reach and you want the host-side
+    evidence rather than just the plan.
+
+    How it is gated:
+      - `instance_ids` is REQUIRED and explicit -- there is no account-wide run.
+      - `confirm` must be True -- a safeguard against an accidental execution.
+      - Only Online SSM-managed targets are touched; anything out of reach is
+        reported and skipped.
+      - Every SendCommand and GetCommandInvocation is recorded in the audit trail.
+
+    It sends the collection, polls until each command reaches a terminal status,
+    and returns the collected output. That output (accounts, keys, logs) is
+    SENSITIVE and SSM truncates stdout to 24,000 chars; for a full forensic
+    capture, route Run Command output to S3/CloudWatch or snapshot the EBS volume.
+
+    Args:
+        instance_ids: The EC2 instance IDs to collect from (e.g. ["i-0abc..."]).
+            Required; no default sweep.
+        confirm: Must be True to execute. False returns a refusal without acting.
+        region: Home region for region enumeration (default us-east-1).
+        regions: Explicit regions to sweep for the targets; omitted enumerates
+            enabled regions.
+        profile: Optional named AWS profile to use for credentials.
+
+    Returns:
+        A structured evidence bundle: reachability, the executed collection and its
+        output per host, the audit trail of every call made, and any errors. If a
+        precondition is not met, a refusal dict (no command is sent).
+    """
+    targets = [str(i) for i in (instance_ids or []) if i]
+    if not targets:
+        return {
+            "scenario": ssm_executor.SCENARIO,
+            "refused": True,
+            "reason": "instance_ids is required; collect_ec2_host will not run an "
+                      "account-wide host collection. Name the instance(s) to collect.",
+        }
+    if not confirm:
+        return {
+            "scenario": ssm_executor.SCENARIO,
+            "refused": True,
+            "reason": "This tool executes a real ssm:SendCommand on the host(s) "
+                      f"{targets}. Re-call with confirm=True to proceed.",
+            "would_target": targets,
+        }
+    effective_region = region or "us-east-1"
+    session = GuardedSession(region=effective_region, profile=profile)
+    bundle = ssm_executor.run(session, targets, effective_region, regions, True)
     return bundle.to_dict()
 
 

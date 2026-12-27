@@ -56,12 +56,15 @@ reproducible, cheap on the model, and safe to point at a live account.
 | 🔧 `investigate_imds_exposure` | IMDS exposure + instance-role credential theft. |
 | 🛰️ `detect_guardduty_signatures` | GuardDuty-equivalent exact-match signatures over management events. |
 | 🖥️ `investigate_ec2_host` | Host-level reach via SSM: reachability, read inventory, and a (never-executed) collection plan. |
+| ⚡ `collect_ec2_host` | Opt-in executor: runs the **fixed, read-only** host collection on a named host via SSM. The one non-read-only tool. |
 | 📚 `list_service_playbooks` | List the services that have a per-service playbook. |
 | ▶️ `run_service_playbook` | Run one service's behavioural playbook against CloudTrail. |
 | 🔦 `assess_logging_coverage` | Enumerate logging posture; label every scenario covered vs blind. |
 | 🛡️ `recommend_containment` | Turn any findings into advisory containment steps + CLI. |
 
-The first six are **hand-built scenarios** (bespoke, multi-step logic). The
+The first six are **hand-built, read-only scenarios** (bespoke, multi-step
+logic); `collect_ec2_host` is the one opt-in **executor** (still only the fixed,
+read-only host-collection commands — see below). The
 service playbooks are a **spec-driven library** (one data file per service).
 `recommend_containment` works on their evidence bundles (see
 [its section](#%EF%B8%8F-containment-operator--recommend_containment) for which
@@ -81,13 +84,18 @@ with severities, a merged timeline, and an audit trail of every call it made and
 why. You reason over that bundle; you don't drive AWS call-by-call.
 
 **Two guarantees you can rely on and relay to the user:**
-- **Read-only.** Every tool only reads. A mutating call is refused at the
-  botocore layer before it leaves the machine, so it's safe to point at a live
-  account mid-incident. Nothing here changes AWS state.
-- **Plan-only for hosts.** `investigate_ec2_host` will *build* the exact SSM
-  `SendCommand` to collect host evidence, but it never runs it — `ssm:SendCommand`
-  is a mutating op the guard refuses. Treat the plan as something for the human
-  to review and run.
+- **Read-only by default.** Every *investigation* tool only reads. A mutating
+  call is refused at the botocore layer before it leaves the machine, so it's safe
+  to point at a live account mid-incident. The sole exception is the opt-in
+  `collect_ec2_host` executor (below); nothing else changes anything, in AWS or on
+  a host.
+- **Hosts: plan by default, execute only on request.** `investigate_ec2_host`
+  *builds* the exact SSM `SendCommand` to collect host evidence but never runs it.
+  To actually collect, `collect_ec2_host` issues that `SendCommand` — but only to
+  run a **fixed, read-only** command set (never caller-supplied), only on hosts you
+  name, and only with `confirm=True`. It gathers host state; it changes nothing on
+  the box. That one `SendCommand` is the server's only non-read-only AWS action,
+  gated behind an explicit, audited grant.
 
 **A sensible workflow:**
 1. **Orient first.** With no specific lead, start with `baseline_account` (what
@@ -99,7 +107,9 @@ why. You reason over that bundle; you don't drive AWS call-by-call.
    - "Is attacker persistence present?" → `detect_foothold`
    - EC2/metadata or stolen instance-role creds → `investigate_imds_exposure`
    - "Run the GuardDuty-style checks" → `detect_guardduty_signatures`
-   - "Can we look at the box?" (host compromise) → `investigate_ec2_host`
+   - "Can we look at the box?" (host compromise) → `investigate_ec2_host` to
+     confirm reach and get the plan, then `collect_ec2_host` (with `confirm=True`)
+     to actually run the fixed read-only collection on the named instance(s)
    - A specific service (S3, IAM, KMS, EventBridge, CloudWatch Logs, …) →
      `list_service_playbooks` then `run_service_playbook`
 3. **Explain coverage honestly.** Management-event scenarios are readable for the
@@ -258,10 +268,39 @@ executed** — the exact command to collect host evidence. Read-only, determinis
 
 > **Read-only line:** this tool makes only `Describe`/`List` SSM calls and **never**
 > runs a command. `ssm:SendCommand` is a mutating operation the read-only guard
-> refuses outright, so execution cannot happen through the server — the plan is
-> data for a human to review and run. The design for an explicit, opt-in executor
-> (separately fenced, never weakening the guard) is written up in
-> [`docs/ssm-host-response.md`](docs/ssm-host-response.md) and intentionally unbuilt.
+> refuses outright here — the plan is data for a human to review and run. To
+> actually execute the fixed read-only collection, use `collect_ec2_host` (next),
+> the one opt-in, separately-fenced executor.
+
+### ⚡ `collect_ec2_host`
+
+The one **opt-in executor**: it turns `investigate_ec2_host`'s plan into an actual
+collection by issuing `ssm:SendCommand` — the server's only non-read-only AWS
+action. It is safe-by-construction:
+
+1. **caller_identity** + **discover_ssm** — the same read-only reachability check
+   as above; only **Online SSM-managed** targets are touched, the rest reported and
+   skipped.
+2. **execute_collection** (`ssm:SendCommand` → `ssm:GetCommandInvocation`) — sends
+   the **fixed, read-only** collection command set (`AWS-RunShellScript` /
+   `AWS-RunPowerShellScript`: processes, network, accounts, SSH keys, cron/tasks,
+   services, recent files, logs), polls each invocation to a terminal status, and
+   returns the collected output.
+
+> **How the one exception stays safe:** the read-only guard is **never weakened**.
+> `SendCommand` is permitted only inside an explicit, scoped `permit_execution`
+> grant opened around the single send call (`readonly_guard.permit_execution`);
+> everywhere else it is refused like any mutation. The commands are **fixed in
+> code** — never caller-supplied — so this collects host state and changes nothing
+> on the box. It requires explicit `instance_ids` (no account-wide run) and
+> `confirm=True`, and every `SendCommand`/`GetCommandInvocation` is in the audit
+> trail. Collected output (accounts, keys, logs) is **sensitive** and SSM truncates
+> stdout to 24,000 chars; route Run Command output to S3/CloudWatch or snapshot the
+> EBS volume for a full forensic capture. Design notes:
+> [`docs/ssm-host-response.md`](docs/ssm-host-response.md). The extra IAM it needs
+> (`ssm:SendCommand`, `ssm:GetCommandInvocation`) is **not** in the read-only policy
+> — it lives in a separate [`policies/executor-ssm-collect-policy.json`](policies/executor-ssm-collect-policy.json)
+> an operator attaches only when they want the executor.
 
 ---
 
@@ -501,6 +540,12 @@ AWS; `region`, `regions` and `lookback_days` where the tool accepts them.
 
 ```json
 { "instance_ids": ["i-0123456789abcdef0"], "regions": ["us-east-1"] }
+```
+
+#### `collect_ec2_host`
+
+```json
+{ "instance_ids": ["i-0123456789abcdef0"], "confirm": true, "regions": ["us-east-1"] }
 ```
 
 #### `list_service_playbooks`
