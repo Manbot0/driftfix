@@ -44,3 +44,7 @@ def test_every_recorded_call_passes_the_read_only_guard():
 
 def test_policy_contains_only_read_only_actions():
     assert all(is_read_only(a.split(":")[1]) for a in _policy_actions())
+
+
+def test_policy_grants_nothing_the_code_does_not_call():
+    assert _policy_actions() - _recorded_calls() == set()

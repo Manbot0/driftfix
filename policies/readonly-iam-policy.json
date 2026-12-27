@@ -30,7 +30,6 @@
         "cloudtrail:DescribeTrails",
         "cloudtrail:GetTrailStatus",
         "cloudtrail:GetEventSelectors",
-        "config:DescribeConfigurationRecorders",
         "config:DescribeConfigurationRecorderStatus"
       ],
       "Resource": "*"
